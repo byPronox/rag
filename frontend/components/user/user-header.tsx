@@ -52,11 +52,11 @@ export function UserHeader({ title = "User Dashboard", onMenuClick }: UserHeader
             onValueChange={setActiveCompanyId}
           >
             <SelectTrigger className="w-[200px] sm:w-[240px] h-9 bg-muted/30 border-border">
-              <SelectValue placeholder={isLoadingCompanies ? "Cargando..." : "Selecciona una sucursal"} />
+              <SelectValue placeholder={isLoadingCompanies ? "Loading..." : "Select a company"} />
             </SelectTrigger>
             <SelectContent>
               {companies.length === 0 && !isLoadingCompanies ? (
-                <SelectItem value="none" disabled>No hay compañías (Sincroniza en Odoo)</SelectItem>
+                <SelectItem value="none" disabled>No companies yet (sync your store)</SelectItem>
               ) : (
                 Object.entries(groupedCompanies).map(([platform, platCompanies]) => (
                   <SelectGroup key={platform}>

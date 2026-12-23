@@ -29,6 +29,7 @@ DROP TABLE IF EXISTS user_companies CASCADE;
 DROP TABLE IF EXISTS user_configs CASCADE;
 DROP TABLE IF EXISTS users CASCADE;
 DROP TABLE IF EXISTS global_settings CASCADE;
+DROP TABLE IF EXISTS platforms CASCADE;
 DROP TABLE IF EXISTS ai_models CASCADE;
 
 -- -----------------------------------------------------------------------------
@@ -56,8 +57,20 @@ INSERT INTO ai_models (id, name, provider, type, is_active, description) VALUES
     ('openai/gpt-oss-120b', 'GPT-OSS 120B', 'Groq', 'llm', TRUE, 'Respaldo del chat y generación de palabras clave (MS1)');
 
 -- -----------------------------------------------------------------------------
--- 4. Configuración global del SaaS (una sola fila, id = 1)
+-- 4. Plataformas de e-commerce y configuración global del SaaS
 -- -----------------------------------------------------------------------------
+-- Una fila por cada conector programado (hoy solo el módulo rag_sync de Odoo).
+-- Un conector nuevo se registra aquí y se habilita en Admin -> Settings -> Platforms.
+CREATE TABLE platforms (
+    id          VARCHAR(50)  PRIMARY KEY,                -- ej. 'odoo'
+    name        VARCHAR(100) NOT NULL,
+    is_active   BOOLEAN      NOT NULL DEFAULT FALSE,     -- TRUE = se puede elegir al crear un usuario
+    created_at  TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+INSERT INTO platforms (id, name, is_active) VALUES ('odoo', 'Odoo', TRUE);
+
+-- Una sola fila, id = 1
 CREATE TABLE global_settings (
     id                       INTEGER PRIMARY KEY DEFAULT 1,
     default_llm_model        VARCHAR(100) REFERENCES ai_models(id),
@@ -66,6 +79,7 @@ CREATE TABLE global_settings (
     default_system_prompt    TEXT DEFAULT 'You are an expert sales assistant...',
     -- Reglas de negocio del asistente (editables en Admin -> Settings); MS3 las lee en cada mensaje.
     supreme_system_prompt    TEXT DEFAULT 'You are an expert sales assistant for an online store. CRITICAL RULES: 1. ONLY recommend products from the AVAILABLE CATALOG. 2. NEVER invent products, prices, stock or features. 3. If the product is not in the catalog, say so politely and suggest what the store does sell.',
+    default_platform         VARCHAR(50) NOT NULL DEFAULT 'odoo' REFERENCES platforms(id),
     groq_api_key             VARCHAR(255),               -- la usan MS3 (chat) y MS1 (palabras clave)
     maintenance_mode         BOOLEAN DEFAULT FALSE,
     updated_at               TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
@@ -91,7 +105,8 @@ CREATE TABLE user_configs (
     id              SERIAL PRIMARY KEY,
     user_id         INTEGER UNIQUE REFERENCES users(id) ON DELETE CASCADE,
     system_api_key  VARCHAR(255) UNIQUE,                 -- la usa Odoo (vía MS1) y los widgets (MS3)
-    is_active       BOOLEAN DEFAULT TRUE
+    is_active       BOOLEAN DEFAULT TRUE,
+    platform        VARCHAR(50) NOT NULL DEFAULT 'odoo' REFERENCES platforms(id)  -- una plataforma por cuenta
 );
 
 -- -----------------------------------------------------------------------------

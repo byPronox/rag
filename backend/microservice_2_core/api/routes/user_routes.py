@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Response
 from sqlalchemy import func
 
 from api.deps import CurrentUser, DbSession, OwnedCompany, OwnedConfig
-from database.accounts import rotate_api_key
+from database.accounts import change_password, rotate_api_key
 from models.schema import AIModel, ChatHistory, ProductEmbedding, SearchHistory, UserCompany
 from schemas.pydantic_models import (
     ApiKeyResponse,
@@ -13,8 +13,8 @@ from schemas.pydantic_models import (
     CompanyResponse,
     PasswordUpdate,
 )
-from security.jwt_handler import get_password_hash, verify_password
-from security.session_cookie import clear_session_cookie
+from security.jwt_handler import verify_password
+from security.session_cookie import clear_session_cookie, set_session_cookie
 
 RECENT_ACTIVITY_LIMIT = 5
 PREVIEW_CHARS = 40
@@ -58,7 +58,7 @@ def update_user_config(data: CompanyConfigUpdate, company: OwnedCompany, db: DbS
     for field, value in data.model_dump(exclude_none=True).items():
         setattr(company, field, value)
     db.commit()
-    return {"message": "Configuración actualizada correctamente"}
+    return {"message": "Configuration updated successfully."}
 
 
 @router.get("/models", summary="Listar los modelos de IA habilitados")
@@ -179,12 +179,12 @@ def get_search_history(company_id: str, current_user: CurrentUser, db: DbSession
 
 
 @router.put("/settings/password", summary="Cambiar la contraseña propia")
-def update_user_password(data: PasswordUpdate, current_user: CurrentUser, db: DbSession):
+def update_user_password(data: PasswordUpdate, response: Response, current_user: CurrentUser, db: DbSession):
     if not verify_password(data.current_password, current_user.hashed_password):
-        raise HTTPException(status_code=400, detail="Contraseña actual incorrecta")
-    current_user.hashed_password = get_password_hash(data.new_password)
-    db.commit()
-    return {"message": "Contraseña actualizada exitosamente"}
+        raise HTTPException(status_code=400, detail="Current password is incorrect.")
+    change_password(db, current_user, data.new_password)
+    set_session_cookie(response, current_user)
+    return {"message": "Password updated successfully."}
 
 
 @router.post("/settings/logout-all", summary="Cerrar sesión en todos los dispositivos")
@@ -192,9 +192,9 @@ def logout_all_devices(response: Response, current_user: CurrentUser, db: DbSess
     current_user.token_version += 1
     db.commit()
     clear_session_cookie(response)
-    return {"message": "Se cerró sesión en todos los dispositivos"}
+    return {"message": "Signed out of all devices."}
 
 
 @router.post("/settings/api-key/regenerate", response_model=ApiKeyResponse, summary="Regenerar la API Key propia")
 def regenerate_user_api_key(config: OwnedConfig, db: DbSession):
-    return {"message": "API Key regenerada exitosamente", "api_key": rotate_api_key(db, config)}
+    return {"message": "API key regenerated successfully.", "api_key": rotate_api_key(db, config)}

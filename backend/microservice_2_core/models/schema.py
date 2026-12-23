@@ -1,9 +1,18 @@
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import declarative_base, relationship
-from sqlalchemy.sql import func
+from sqlalchemy.sql import false, func
 
 Base = declarative_base()
+
+
+class Platform(Base):
+    __tablename__ = "platforms"
+
+    id = Column(String(50), primary_key=True)
+    name = Column(String(100), nullable=False)
+    is_active = Column(Boolean, nullable=False, default=False, server_default=false())
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
 class User(Base):
@@ -26,6 +35,7 @@ class UserConfig(Base):
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True)
     system_api_key = Column(String(255), unique=True)
     is_active = Column(Boolean, default=True)
+    platform = Column(String(50), ForeignKey("platforms.id"), nullable=False, default="odoo", server_default="odoo")
     user = relationship("User", back_populates="config")
 
 
@@ -107,6 +117,8 @@ class GlobalSetting(Base):
     default_welcome_message = Column(Text, default="Hello! How can I help you today?")
     default_system_prompt = Column(Text, default="You are an expert sales assistant...")
     supreme_system_prompt = Column(Text, default="You are an expert sales assistant. CRITICAL RULES: 1. ONLY use the AVAILABLE CATALOG. 2. NEVER guess prices or stock. 3. If the product is not in context, apologize and decline.")
+    default_platform = Column(
+        String(50), ForeignKey("platforms.id"), nullable=False, default="odoo", server_default="odoo")
     groq_api_key = Column(String(255), nullable=True)
     maintenance_mode = Column(Boolean, default=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

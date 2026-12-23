@@ -53,7 +53,7 @@ export default function DemoPage() {
       
       if (!userApiKey) {
         console.error("[RAG Error] No API Key found for this user");
-        alert("Error de sesión: No se detectó tu API Key. Cierra sesión y vuelve a entrar.");
+        alert("Your API key was not found. Please sign out and sign in again.");
         setSearchResults([]);
         return;
       }

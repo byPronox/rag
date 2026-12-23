@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from config.settings import settings
 from database.connection import SessionLocal
-from models.schema import GlobalSetting, User
+from models.schema import GlobalSetting, Platform, User
 from security.jwt_handler import get_password_hash
 
 logger = logging.getLogger("core.seed")
@@ -26,6 +26,14 @@ def _ensure_admin(db: Session):
     logger.info("Administrador inicial creado: %s", settings.INITIAL_ADMIN_EMAIL)
 
 
+def _ensure_platform(db: Session):
+    if db.query(Platform).first():
+        return
+    db.add(Platform(id="odoo", name="Odoo", is_active=True))
+    db.commit()
+    logger.info("Plataforma inicial registrada: Odoo.")
+
+
 def _ensure_global_settings(db: Session):
     if db.query(GlobalSetting).first():
         return
@@ -38,6 +46,7 @@ def seed_initial_data():
     db = SessionLocal()
     try:
         _ensure_admin(db)
+        _ensure_platform(db)
         _ensure_global_settings(db)
     except Exception:
         logger.exception("Error al crear los datos iniciales")

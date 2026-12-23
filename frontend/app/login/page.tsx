@@ -9,6 +9,7 @@ import { useAuth, type User } from "@/lib/auth-context"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { InteractiveParticles } from "@/components/ui/interactive-particles"
 
 export default function LoginPage() {
@@ -18,6 +19,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const [isLoading, setIsLoading] = useState(false)
+  const [showPasswordHelp, setShowPasswordHelp] = useState(false)
 
   useEffect(() => {
     if (!authLoading && isAuthenticated && user) {
@@ -150,12 +152,21 @@ export default function LoginPage() {
                 >
                   Password
                 </label>
-                <Link
-                  href="/forgot-password"
-                  className="text-sm text-primary hover:text-primary/80 transition-colors"
-                >
-                  Forgot password?
-                </Link>
+                <Tooltip open={showPasswordHelp} onOpenChange={setShowPasswordHelp}>
+                  <TooltipTrigger
+                    type="button"
+                    className="text-sm text-primary hover:text-primary/80 transition-colors cursor-help"
+                    onClick={(e) => {
+                      e.preventDefault()
+                      setShowPasswordHelp(true)
+                    }}
+                  >
+                    Forgot password?
+                  </TooltipTrigger>
+                  <TooltipContent side="top" sideOffset={6}>
+                    Forgot your password? Please contact your administrator.
+                  </TooltipContent>
+                </Tooltip>
               </div>
               <Input
                 id="password"

@@ -1,27 +1,19 @@
-from unittest.mock import patch, MagicMock
-from database.connection import get_db
+REGISTER = "/api/v1/auth/register"
+NEW_USER = {"email": "new@shop.com", "password": "Password123"}
 
 
-def test_register_new_tenant(test_client, mock_db_session):
-    test_client.app.dependency_overrides[get_db] = lambda: mock_db_session
-    mock_db_session.query.return_value.filter.return_value.first.return_value = None
-
-    with patch('database.accounts.get_password_hash', return_value="hashed_password"):
-        payload = {"email": "new@tenant.com", "password": "secure_pass", "role": "user"}
-        response = test_client.post("/auth/register", json=payload)
-
-        assert response.status_code == 200
-        mock_db_session.add.assert_called()
-        mock_db_session.commit.assert_called_once()
+def test_register_requires_an_administrator(new_client, tenant):
+    assert new_client().post(REGISTER, json=NEW_USER).status_code == 401
+    assert tenant.post(REGISTER, json=NEW_USER).status_code == 403
 
 
-def test_register_existing_email(test_client, mock_db_session):
-    test_client.app.dependency_overrides[get_db] = lambda: mock_db_session
+def test_register_creates_a_tenant_by_default(admin, sign_in):
+    assert admin.post(REGISTER, json=NEW_USER).status_code == 200
+    assert sign_in("new@shop.com").get("/api/v1/auth/me").json()["role"] == "user"
 
-    mock_db_session.query.return_value.filter.return_value.first.return_value = MagicMock()
 
-    payload = {"email": "existing@tenant.com", "password": "secure_pass", "role": "user"}
-    response = test_client.post("/auth/register", json=payload)
+def test_register_rejects_an_existing_email(admin):
+    response = admin.post(REGISTER, json={**NEW_USER, "email": "tenant@shop.com"})
 
     assert response.status_code == 400
-    assert "ya está registrado" in response.json()["detail"].lower()
+    assert response.json()["detail"] == "Email is already in use."

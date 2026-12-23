@@ -4,7 +4,7 @@ import pytest
 
 from config.settings import settings
 from database.seed import seed_initial_data
-from models.schema import GlobalSetting, User
+from models.schema import GlobalSetting, Platform, User
 from security.jwt_handler import verify_password
 
 
@@ -24,16 +24,18 @@ def _run_seed(admin, global_settings):
     return session
 
 
-def test_seed_creates_admin_and_global_settings_on_empty_database():
+def test_seed_creates_admin_platform_and_global_settings_on_empty_database():
     session = _run_seed(admin=None, global_settings=None)
 
-    created_admin, created_settings = (call.args[0] for call in session.add.call_args_list)
+    created_admin, created_platform, created_settings = (call.args[0] for call in session.add.call_args_list)
     assert isinstance(created_admin, User)
     assert created_admin.email == "owner@tienda.com"
     assert verify_password("clave-inicial", created_admin.hashed_password)
     assert created_admin.role == "admin"
+    assert isinstance(created_platform, Platform)
+    assert (created_platform.id, created_platform.is_active) == ("odoo", True)
     assert isinstance(created_settings, GlobalSetting)
-    assert session.commit.call_count == 2
+    assert session.commit.call_count == 3
 
 
 def test_seed_never_logs_the_initial_password(caplog):

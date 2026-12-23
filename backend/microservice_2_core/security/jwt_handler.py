@@ -9,7 +9,9 @@ from config.settings import settings
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
-def verify_password(plain_password: str, hashed_password: str) -> bool:
+def verify_password(plain_password: str, hashed_password: str | None) -> bool:
+    if hashed_password is None:
+        return pwd_context.dummy_verify()
     return pwd_context.verify(plain_password, hashed_password)
 
 

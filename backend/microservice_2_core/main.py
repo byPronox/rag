@@ -1,9 +1,10 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from api.deps import verify_request_origin
 from api.routes import admin_routes, api_keys, auth_routes, user_routes
 from config.settings import settings
 from database.connection import init_db
@@ -24,7 +25,12 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="SaaS RAG - Core API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(
+    title="SaaS RAG - Core API",
+    version="1.0.0",
+    lifespan=lifespan,
+    dependencies=[Depends(verify_request_origin)],
+)
 
 app.add_middleware(
     CORSMiddleware,

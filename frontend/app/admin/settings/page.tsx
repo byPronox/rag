@@ -16,7 +16,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Settings, Key, Save, RefreshCw, ShieldAlert } from "lucide-react"
+import { Settings, Key, Save, RefreshCw, ShieldAlert, Store } from "lucide-react"
+import { PlatformsCard } from "@/components/admin/platforms-card"
 import { getAdminSettings, updateAdminSettings, getModels, AIModel } from "@/lib/api"
 
 export default function SettingsPage() {
@@ -62,7 +63,7 @@ export default function SettingsPage() {
           })
         }
       } catch (error) {
-        setMessage({ type: "error", text: "Error al cargar la configuración. Revisa tu conexión." })
+        setMessage({ type: "error", text: "Failed to load the settings. Check your connection." })
       } finally {
         setIsLoading(false)
       }
@@ -75,10 +76,10 @@ export default function SettingsPage() {
     setMessage({ type: "", text: "" })
     try {
       await updateAdminSettings(config)
-      setMessage({ type: "success", text: "¡Configuración global guardada con éxito!" })
+      setMessage({ type: "success", text: "Global settings saved successfully!" })
       setTimeout(() => setMessage({ type: "", text: "" }), 3000)
     } catch (error) {
-      setMessage({ type: "error", text: "Error al guardar la configuración." })
+      setMessage({ type: "error", text: "Failed to save the settings." })
     } finally {
       setIsSaving(false)
     }
@@ -120,9 +121,10 @@ export default function SettingsPage() {
       )}
 
       <Tabs defaultValue="general" className="space-y-6">
-        <TabsList className="grid w-full grid-cols-2 max-w-md">
+        <TabsList className="grid w-full grid-cols-3 max-w-2xl">
           <TabsTrigger value="general" className="gap-2"><Settings className="h-4 w-4" /><span>AI Defaults</span></TabsTrigger>
           <TabsTrigger value="api" className="gap-2"><Key className="h-4 w-4" /><span>Master API Keys</span></TabsTrigger>
+          <TabsTrigger value="platforms" className="gap-2"><Store className="h-4 w-4" /><span>Platforms</span></TabsTrigger>
         </TabsList>
 
         <TabsContent value="general" className="space-y-6">
@@ -219,6 +221,10 @@ export default function SettingsPage() {
               </div>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="platforms" className="space-y-6">
+          <PlatformsCard />
         </TabsContent>
       </Tabs>
     </div>

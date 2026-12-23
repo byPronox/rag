@@ -18,7 +18,6 @@ export const RAG_API_URL = GATEWAY_URL
 
 // Auth endpoints -> Usan el Core API (Microservicio 2)
 export const AUTH_ENDPOINTS = {
-  register: `${CORE_API_URL}/api/v1/auth/register`,
   login: `${CORE_API_URL}/api/v1/auth/login`,
   me: `${CORE_API_URL}/api/v1/auth/me`,
 }
@@ -28,7 +27,8 @@ export const ADMIN_ENDPOINTS = {
   users: `${CORE_API_URL}/api/v1/admin/users`,
   models: `${CORE_API_URL}/api/v1/admin/models`,
   metrics: `${CORE_API_URL}/api/v1/admin/metrics`,
-  settings: `${CORE_API_URL}/api/v1/admin/settings`, // <--- AÑADE ESTA LÍNEA
+  settings: `${CORE_API_URL}/api/v1/admin/settings`,
+  platforms: `${CORE_API_URL}/api/v1/admin/platforms`,
 }
 
 // User endpoints -> Usan el Core API (Microservicio 2)
@@ -58,76 +58,64 @@ export const RAG_ENDPOINTS = {
 // API HELPER FUNCTIONS (Con Cookies Habilitadas)
 // ==========================================
 
-export async function apiPost<T>(url: string, data: Record<string, unknown>): Promise<T> {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "include",
-    body: JSON.stringify(data),
-  })
+export const SESSION_EXPIRED_EVENT = "session-expired"
+
+function getErrorMessage(status: number, detail: unknown): string {
+  if (status === 429) return "Too many attempts. Please wait a minute and try again."
+  if (typeof detail === "string" && detail) return detail
+  if (Array.isArray(detail) && detail.length > 0) {
+    return detail
+      .map(({ loc, msg }: { loc?: unknown[]; msg?: string }) => {
+        const field = String(loc?.at(-1) ?? "").replace(/_/g, " ")
+        return field ? `${field.charAt(0).toUpperCase()}${field.slice(1)}: ${msg}` : msg
+      })
+      .join(" ")
+  }
+  return "Something went wrong. Please try again."
+}
+
+async function request<T>(url: string, init: RequestInit): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(url, { ...init, credentials: "include" })
+  } catch {
+    throw new Error("Could not reach the server. If you tried several times, wait a minute and try again.")
+  }
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ detail: "Error de conexión" }))
-    throw new Error(error.detail || "Error en la solicitud")
+    if (response.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+    const body = await response.json().catch(() => null)
+    throw new Error(getErrorMessage(response.status, body?.detail))
   }
   return response.json()
+}
+
+function requestJson<T>(method: string, url: string, data?: Record<string, unknown>): Promise<T> {
+  return request<T>(url, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: data ? JSON.stringify(data) : undefined,
+  })
+}
+
+export async function apiPost<T>(url: string, data: Record<string, unknown>): Promise<T> {
+  return requestJson<T>("POST", url, data)
 }
 
 export async function apiGet<T>(url: string): Promise<T> {
-  const response = await fetch(url, {
-    method: "GET",
-    headers: { "Content-Type": "application/json" },
-    credentials: "include",
-  })
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ detail: "Error de conexión" }))
-    throw new Error(error.detail || "Error en la solicitud")
-  }
-  return response.json()
+  return requestJson<T>("GET", url)
 }
 
 export async function apiPut<T>(url: string, data: Record<string, unknown>): Promise<T> {
-  const response = await fetch(url, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    credentials: "include",
-    body: JSON.stringify(data),
-  })
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ detail: "Error de conexión" }))
-    throw new Error(error.detail || "Error en la solicitud")
-  }
-  return response.json()
+  return requestJson<T>("PUT", url, data)
 }
 
 export async function apiDelete<T>(url: string): Promise<T> {
-  const response = await fetch(url, {
-    method: "DELETE",
-    headers: { "Content-Type": "application/json" },
-    credentials: "include",
-  })
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ detail: "Error de conexión" }))
-    throw new Error(error.detail || "Error en la solicitud")
-  }
-  return response.json()
+  return requestJson<T>("DELETE", url)
 }
 
 export async function apiPostFormData<T>(url: string, formData: FormData): Promise<T> {
-  const response = await fetch(url, {
-    method: "POST",
-    credentials: "include",
-    body: formData,
-  })
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ detail: "Error de conexión" }))
-    throw new Error(error.detail || "Error en la solicitud")
-  }
-  return response.json()
+  return request<T>(url, { method: "POST", body: formData })
 }
 
 // ==========================================
@@ -139,10 +127,6 @@ export interface LoginResponse {
   user: User
 }
 
-export interface RegisterResponse {
-  message: string
-}
-
 export async function login(email: string, password: string): Promise<LoginResponse> {
   const formData = new FormData()
   formData.append("username", email)
@@ -151,28 +135,65 @@ export async function login(email: string, password: string): Promise<LoginRespo
   return apiPostFormData<LoginResponse>(AUTH_ENDPOINTS.login, formData)
 }
 
-export async function register(email: string, password: string): Promise<RegisterResponse> {
-  return apiPost<RegisterResponse>(AUTH_ENDPOINTS.register, { email, password })
-}
-
 // ==========================================
 // ADMIN API FUNCTIONS
 // ==========================================
 
-export async function getUsers(): Promise<User[]> {
-  return apiGet<User[]>(ADMIN_ENDPOINTS.users)
+export interface AdminUser {
+  id: number
+  email: string
+  role: "admin" | "user"
+  is_active: boolean
+  platform: string | null
+  llm_models: string[]
+  connected_companies: number
 }
 
-export async function createUser(userData: { email: string; password: string; role: string }): Promise<User> {
-  return apiPost<User>(ADMIN_ENDPOINTS.users, userData)
+export interface NewUser {
+  email: string
+  password: string
+  role: string
+  platform?: string
 }
 
-export async function updateUser(userId: number, userData: Partial<User>): Promise<User> {
-  return apiPut<User>(`${ADMIN_ENDPOINTS.users}/${userId}`, userData as Record<string, unknown>)
+export async function getUsers(): Promise<AdminUser[]> {
+  return apiGet<AdminUser[]>(ADMIN_ENDPOINTS.users)
 }
 
-export async function deleteUser(userId: number): Promise<{ message: string }> {
+export async function createUser(userData: NewUser): Promise<{ message: string }> {
+  return apiPost<{ message: string }>(ADMIN_ENDPOINTS.users, { ...userData })
+}
+
+export async function resetUserPassword(userId: number, newPassword: string): Promise<{ message: string }> {
+  return apiPut<{ message: string }>(`${ADMIN_ENDPOINTS.users}/${userId}/password`, { new_password: newPassword })
+}
+
+export async function reactivateUser(userId: number): Promise<{ message: string }> {
+  return apiPost<{ message: string }>(`${ADMIN_ENDPOINTS.users}/${userId}/reactivate`, {})
+}
+
+export async function deactivateUser(userId: number): Promise<{ message: string }> {
   return apiDelete<{ message: string }>(`${ADMIN_ENDPOINTS.users}/${userId}`)
+}
+
+// Platforms
+export interface Platform {
+  id: string
+  name: string
+  is_active: boolean
+  is_default: boolean
+}
+
+export async function getPlatforms(): Promise<Platform[]> {
+  return apiGet<Platform[]>(ADMIN_ENDPOINTS.platforms)
+}
+
+export async function setPlatformActive(platformId: string, isActive: boolean): Promise<{ message: string }> {
+  return apiPut<{ message: string }>(`${ADMIN_ENDPOINTS.platforms}/${platformId}`, { is_active: isActive })
+}
+
+export async function setDefaultPlatform(platformId: string): Promise<{ message: string }> {
+  return apiPut<{ message: string }>(`${ADMIN_ENDPOINTS.platforms}/${platformId}/default`, {})
 }
 
 // Models
@@ -385,7 +406,7 @@ export interface SearchResult {
 export async function testSemanticSearch(query: string, companyId: string, apiKey: string, sessionId?: string): Promise<SearchResult[]> {
   const url = `${RAG_ENDPOINTS.search}`;
 
-  if (!apiKey) throw new Error("API Key faltante en la búsqueda");
+  if (!apiKey) throw new Error("Missing API key for the search.");
 
   const response = await fetch(url, {
     method: "POST",
@@ -397,7 +418,7 @@ export async function testSemanticSearch(query: string, companyId: string, apiKe
   });
 
   if (!response.ok) {
-    throw new Error("Error en la búsqueda semántica");
+    throw new Error("The semantic search failed.");
   }
 
   const data = await response.json();
@@ -458,7 +479,7 @@ export async function sendRagMessage(payload: ChatMessagePayload, apiKey: string
   });
 
   if (!response.ok) {
-    throw new Error("Error en la comunicación con el modelo RAG");
+    throw new Error("Could not reach the assistant.");
   }
 
   return response.json();

@@ -44,8 +44,8 @@ export default function UserSettingsPage() {
       setPasswordMessage({ type: "error", text: "New passwords do not match." })
       return
     }
-    if (newPassword.length < 6) {
-      setPasswordMessage({ type: "error", text: "Password must be at least 6 characters." })
+    if (newPassword.length < 8) {
+      setPasswordMessage({ type: "error", text: "Password must be at least 8 characters." })
       return
     }
 
@@ -162,6 +162,8 @@ export default function UserSettingsPage() {
                     id="new" 
                     type="password" 
                     required 
+                    minLength={8}
+                    maxLength={72}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                   />
@@ -172,6 +174,8 @@ export default function UserSettingsPage() {
                     id="confirm" 
                     type="password" 
                     required 
+                    minLength={8}
+                    maxLength={72}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                   />

@@ -12,7 +12,15 @@ from security.jwt_handler import decode_access_token
 
 BEARER_PREFIX = "Bearer "
 
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
 DbSession = Annotated[Session, Depends(get_db)]
+
+
+def verify_request_origin(request: Request):
+    origin = request.headers.get("Origin")
+    if origin and request.method not in SAFE_METHODS and origin not in settings.FRONTEND_URLS:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Request origin not allowed.")
 
 
 def _unauthorized(detail: str) -> HTTPException:
@@ -46,8 +54,7 @@ def get_current_user(token: Annotated[str, Depends(get_token_from_request)], db:
     if user is None:
         raise _unauthorized("Could not validate credentials")
 
-    token_version = payload.get("tv")
-    if token_version is not None and user.token_version != token_version:
+    if not user.is_active or user.token_version != payload.get("tv"):
         raise _unauthorized("Session expired. Please log in again.")
     return user
 
@@ -73,7 +80,7 @@ def get_owned_company(company_id: str, current_user: CurrentUser, db: DbSession)
         UserCompany.platform_company_id == company_id,
     ).first()
     if not company:
-        raise HTTPException(status_code=404, detail="Compañía no encontrada")
+        raise HTTPException(status_code=404, detail="Company not found.")
     return company
 
 
@@ -83,7 +90,7 @@ OwnedCompany = Annotated[UserCompany, Depends(get_owned_company)]
 def get_owned_config(current_user: CurrentUser, db: DbSession) -> UserConfig:
     config = find_user_config(db, current_user.id)
     if not config:
-        raise HTTPException(status_code=404, detail="Configuración de usuario no encontrada")
+        raise HTTPException(status_code=404, detail="User configuration not found.")
     return config
 
 

@@ -1,13 +1,25 @@
 import requests
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import desc, func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from api.deps import CurrentAdmin, DbSession, get_current_admin
+from api.routes.auth_routes import register_user
 from config.settings import settings
-from database.accounts import create_account, find_user_by_email, find_user_config, rotate_api_key
-from models.schema import AIModel, ChatHistory, GlobalSetting, SearchHistory, User, UserCompany, UserConfig
-from schemas.pydantic_models import AIModelResponse, AIModelUpdate, ApiKeyResponse, GlobalSettingsUpdate, UserCreate
+from database.accounts import change_password, find_platform, find_user_config, rotate_api_key, set_account_active
+from models.schema import AIModel, ChatHistory, GlobalSetting, Platform, SearchHistory, User
+from schemas.pydantic_models import (
+    AdminUserResponse,
+    AIModelResponse,
+    AIModelUpdate,
+    ApiKeyResponse,
+    GlobalSettingsUpdate,
+    PasswordReset,
+    PlatformResponse,
+    PlatformUpdate,
+    UserCreate,
+)
+from security.session_cookie import set_session_cookie
 
 GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models"
 EXCLUDED_MODEL_KEYWORDS = ("whisper", "tool")
@@ -33,60 +45,120 @@ def update_global_settings(data: GlobalSettingsUpdate, db: DbSession):
     if data.groq_api_key:
         global_settings.groq_api_key = data.groq_api_key
     db.commit()
-    return {"message": "Configuración global actualizada"}
+    return {"message": "Global settings updated successfully."}
 
 
-@router.get("/users", summary="Listar usuarios y sus compañías conectadas")
+def _get_user(db: Session, user_id: int) -> User:
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found.")
+    return user
+
+
+@router.get(
+    "/users",
+    response_model=list[AdminUserResponse],
+    summary="Listar usuarios con su plataforma, modelos y compañías",
+)
 def get_all_users(db: DbSession):
-    rows = db.query(User, UserConfig).outerjoin(UserConfig, User.id == UserConfig.user_id).all()
+    platform_names = dict(db.query(Platform.id, Platform.name).all())
+    model_names = dict(db.query(AIModel.id, AIModel.name).all())
+    users = db.query(User).options(
+        selectinload(User.config), selectinload(User.companies)).order_by(User.id).all()
     return [
         {
             "id": user.id,
             "email": user.email,
             "role": user.role,
             "is_active": user.is_active,
-            "created_at": user.id,
-            "connected_companies": db.query(UserCompany).filter(UserCompany.user_id == user.id).count(),
-            "total_queries": 0,
-            "total_tokens": 0,
+            "platform": platform_names.get(user.config.platform) if user.config and user.role != "admin" else None,
+            "llm_models": sorted({
+                model_names.get(company.selected_llm_model, company.selected_llm_model)
+                for company in user.companies if company.selected_llm_model
+            }),
+            "connected_companies": len(user.companies),
         }
-        for user, _ in rows
+        for user in users
     ]
 
 
 @router.post("/users", summary="Crear un usuario (tenant o administrador)")
 def create_user_by_admin(data: UserCreate, db: DbSession):
-    if find_user_by_email(db, data.email):
-        raise HTTPException(status_code=400, detail="Email is already in use.")
-    create_account(db, data.email, data.password, data.role)
-    return {"message": "Usuario creado exitosamente. Las compañías se sincronizarán mediante el Handshake."}
+    return register_user(data, db)
 
 
 @router.delete("/users/{user_id}", summary="Desactivar un usuario y sus compañías")
-def delete_user(user_id: int, admin: CurrentAdmin, db: DbSession):
+def deactivate_user(user_id: int, admin: CurrentAdmin, db: DbSession):
     if admin.id == user_id:
-        raise HTTPException(status_code=400, detail="No puedes desactivar tu propia cuenta de administrador.")
+        raise HTTPException(status_code=400, detail="You cannot deactivate your own account.")
+    set_account_active(db, _get_user(db, user_id), False)
+    return {"message": "User deactivated successfully."}
 
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="Usuario no encontrado.")
 
-    user.is_active = False
-    config = find_user_config(db, user_id)
-    if config:
-        config.is_active = False
-    for company in db.query(UserCompany).filter(UserCompany.user_id == user_id).all():
-        company.is_active = False
-    db.commit()
-    return {"message": f"El usuario {user.email} y sus compañías han sido desactivados."}
+@router.post("/users/{user_id}/reactivate", summary="Reactivar un usuario y sus compañías")
+def reactivate_user(user_id: int, db: DbSession):
+    user = _get_user(db, user_id)
+    if not user.is_active:
+        set_account_active(db, user, True)
+    return {"message": "User reactivated successfully."}
+
+
+@router.put("/users/{user_id}/password", summary="Asignar una nueva contraseña a un usuario")
+def reset_user_password(user_id: int, data: PasswordReset, response: Response, admin: CurrentAdmin, db: DbSession):
+    user = _get_user(db, user_id)
+    change_password(db, user, data.new_password)
+    if user.id == admin.id:
+        set_session_cookie(response, user)
+    return {"message": "Password updated successfully."}
 
 
 @router.post("/users/{user_id}/api-key", response_model=ApiKeyResponse, summary="Regenerar la API Key de un usuario")
 def regenerate_user_api_key(user_id: int, db: DbSession):
     config = find_user_config(db, user_id)
     if not config:
-        raise HTTPException(status_code=404, detail="Configuración de usuario no encontrada")
-    return {"message": "Guarda esta clave, no se volverá a mostrar", "api_key": rotate_api_key(db, config)}
+        raise HTTPException(status_code=404, detail="User configuration not found.")
+    return {"message": "API key generated successfully.", "api_key": rotate_api_key(db, config)}
+
+
+def _get_platform(db: Session, platform_id: str) -> Platform:
+    platform = find_platform(db, platform_id)
+    if not platform:
+        raise HTTPException(status_code=404, detail="Platform not found.")
+    return platform
+
+
+@router.get("/platforms", response_model=list[PlatformResponse], summary="Listar las plataformas de e-commerce")
+def get_platforms(db: DbSession):
+    default_platform = _get_settings(db).default_platform
+    return [
+        {
+            "id": platform.id,
+            "name": platform.name,
+            "is_active": platform.is_active,
+            "is_default": platform.id == default_platform,
+        }
+        for platform in db.query(Platform).order_by(Platform.name).all()
+    ]
+
+
+@router.put("/platforms/{platform_id}", summary="Activar o desactivar una plataforma")
+def update_platform_status(platform_id: str, data: PlatformUpdate, db: DbSession):
+    platform = _get_platform(db, platform_id)
+    if not data.is_active and platform.id == _get_settings(db).default_platform:
+        raise HTTPException(status_code=400, detail="The default platform cannot be disabled.")
+    platform.is_active = data.is_active
+    db.commit()
+    return {"message": "Platform updated successfully."}
+
+
+@router.put("/platforms/{platform_id}/default", summary="Elegir la plataforma predeterminada")
+def set_default_platform(platform_id: str, db: DbSession):
+    platform = _get_platform(db, platform_id)
+    if not platform.is_active:
+        raise HTTPException(status_code=400, detail="Enable the platform before making it the default.")
+    _get_settings(db).default_platform = platform.id
+    db.commit()
+    return {"message": "Default platform updated successfully."}
 
 
 @router.get("/models", response_model=list[AIModelResponse], summary="Listar los modelos de IA registrados")
@@ -98,7 +170,7 @@ def get_all_models(db: DbSession):
 def update_model_status(model_id: str, data: AIModelUpdate, db: DbSession):
     model = db.query(AIModel).filter(AIModel.id == model_id).first()
     if not model:
-        raise HTTPException(status_code=404, detail="Modelo no encontrado")
+        raise HTTPException(status_code=404, detail="Model not found.")
     model.is_active = data.is_active
     db.commit()
     db.refresh(model)
@@ -115,14 +187,14 @@ def _fetch_groq_models(api_key: str) -> list[dict]:
         response.raise_for_status()
         return response.json().get("data", [])
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Error conectando con Groq: {exc}") from exc
+        raise HTTPException(status_code=502, detail=f"Could not connect to Groq: {exc}") from exc
 
 
 @router.post("/models/sync", summary="Registrar los modelos disponibles en Groq")
 def sync_models_with_groq(db: DbSession):
     global_settings = _get_settings(db)
     if not global_settings or not global_settings.groq_api_key:
-        raise HTTPException(status_code=400, detail="Groq API Key no configurada. Ve a Global Settings primero.")
+        raise HTTPException(status_code=400, detail="Groq API key is not configured. Go to Global Settings first.")
 
     models_added = 0
     for item in _fetch_groq_models(global_settings.groq_api_key):
@@ -143,7 +215,7 @@ def sync_models_with_groq(db: DbSession):
         models_added += 1
 
     db.commit()
-    return {"message": f"Sincronización exitosa. Se detectaron y guardaron {models_added} modelos nuevos."}
+    return {"message": f"Sync completed. {models_added} new models were added."}
 
 
 def _top_queries(db: Session) -> list[dict]:

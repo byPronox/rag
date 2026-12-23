@@ -8,8 +8,7 @@ def test_login_success(test_client, mock_db_session, mock_tenant_user):
 
     mock_db_session.query.return_value.filter.return_value.first.return_value = mock_tenant_user
 
-    with patch('api.routes.auth_routes.verify_password', return_value=True), \
-         patch('api.routes.auth_routes.create_access_token', return_value="fake_token"):
+    with patch('api.routes.auth_routes.verify_password', return_value=True):
 
         response = test_client.post("/auth/login", data={"username": "test@company.com", "password": "123"})
 
@@ -36,7 +35,7 @@ def test_login_inactive_user(test_client, mock_db_session, mock_tenant_user):
         response = test_client.post("/auth/login", data={"username": "test@company.com", "password": "123"})
 
         assert response.status_code == 403
-        assert "desactivada" in response.json()["detail"].lower()
+        assert "deactivated" in response.json()["detail"].lower()
 
 
 def test_get_current_user_info(test_client, mock_db_session, mock_tenant_user):

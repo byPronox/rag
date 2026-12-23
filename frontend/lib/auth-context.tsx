@@ -3,7 +3,7 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { useRouter } from "next/navigation"
-import { apiGet, apiPost, AUTH_ENDPOINTS } from "./api" // Ajusta la ruta si es necesario
+import { apiGet, apiPost, AUTH_ENDPOINTS, SESSION_EXPIRED_EVENT } from "./api"
 
 export interface User {
   id: number;
@@ -52,6 +52,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     checkSession()
   }, [])
 
+  // Cualquier respuesta 401 cierra la sesión local; las guardas de /admin y /dashboard llevan al login
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      setUser(null)
+      setIsAuthenticated(false)
+    }
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired)
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired)
+  }, [])
+
   const login = (userData: User) => {
     setUser(userData)
     setIsAuthenticated(true)
@@ -63,7 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Llamamos al backend para que destruya la cookie
       await apiPost(`${AUTH_ENDPOINTS.me.replace('/me', '/logout')}`, {}) 
     } catch (e) {
-      console.error("Error al cerrar sesión", e)
+      console.error("Failed to sign out", e)
     } finally {
       setUser(null)
       setIsAuthenticated(false)

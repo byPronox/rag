@@ -94,7 +94,7 @@ export default function ModelsPage() {
       const updatedModel = await updateModel(model.id, { is_active: !model.is_active })
       setModels((prev) => prev.map((m) => (m.id === model.id ? updatedModel : m)))
     } catch (error) {
-      alert("Error al actualizar el estado del modelo.")
+      alert("Failed to update the model status.")
     }
   }
 

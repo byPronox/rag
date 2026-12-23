@@ -1,10 +1,37 @@
-from pydantic import BaseModel, ConfigDict
+from typing import Annotated, Literal
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field
+
+AccountEmail = Annotated[EmailStr, AfterValidator(str.lower), Field(max_length=100)]
+NewPassword = Annotated[str, Field(min_length=8, max_length=72)]
 
 
 class UserCreate(BaseModel):
+    email: AccountEmail
+    password: NewPassword
+    role: Literal["admin", "user"] = "user"
+    platform: str | None = None
+
+
+class AdminUserResponse(BaseModel):
+    id: int
     email: str
-    password: str
     role: str
+    is_active: bool
+    platform: str | None
+    llm_models: list[str]
+    connected_companies: int
+
+
+class PlatformResponse(BaseModel):
+    id: str
+    name: str
+    is_active: bool
+    is_default: bool
+
+
+class PlatformUpdate(BaseModel):
+    is_active: bool
 
 
 class UserLoginResponse(BaseModel):
@@ -22,7 +49,11 @@ class ApiKeyResponse(BaseModel):
 
 class PasswordUpdate(BaseModel):
     current_password: str
-    new_password: str
+    new_password: NewPassword
+
+
+class PasswordReset(BaseModel):
+    new_password: NewPassword
 
 
 class GlobalSettingsUpdate(BaseModel):

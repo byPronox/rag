@@ -79,7 +79,7 @@ def test_update_user_config_not_found(test_client, mock_db_session, mock_tenant_
     response = test_client.put("/user/config/fake_comp", json=payload)
 
     assert response.status_code == 404
-    assert "no encontrada" in response.json()["detail"].lower()
+    assert "not found" in response.json()["detail"].lower()
 
 
 def test_get_user_active_models(test_client, mock_db_session, mock_tenant_user):
@@ -142,7 +142,7 @@ def test_update_user_password_success(test_client, mock_db_session, mock_tenant_
     }
 
     with patch('api.routes.user_routes.verify_password', return_value=True), \
-         patch('api.routes.user_routes.get_password_hash', return_value="new_hash"):
+         patch('database.accounts.get_password_hash', return_value="new_hash"):
 
         response = test_client.put("/user/settings/password", json=payload)
 
@@ -205,4 +205,4 @@ def test_regenerate_user_api_key_not_found(test_client, mock_db_session, mock_te
     response = test_client.post("/user/settings/api-key/regenerate")
 
     assert response.status_code == 404
-    assert "no encontrada" in response.json()["detail"].lower()
+    assert "not found" in response.json()["detail"].lower()

@@ -43,11 +43,11 @@ export function DemoHeader() {
               onValueChange={setActiveCompanyId}
             >
               <SelectTrigger className="w-[200px] h-9 bg-[var(--surface-container-low)] border-[var(--outline-variant)] rounded-full">
-                <SelectValue placeholder={isLoadingCompanies ? "Cargando..." : "Selecciona una sucursal"} />
+                <SelectValue placeholder={isLoadingCompanies ? "Loading..." : "Select a company"} />
               </SelectTrigger>
               <SelectContent>
                 {companies.length === 0 && !isLoadingCompanies ? (
-                  <SelectItem value="none" disabled>Sin compañías sincronizadas</SelectItem>
+                  <SelectItem value="none" disabled>No synced companies</SelectItem>
                 ) : (
                   Object.entries(groupedCompanies).map(([platform, platCompanies]) => (
                     <SelectGroup key={platform}>

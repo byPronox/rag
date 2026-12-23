@@ -244,7 +244,7 @@ export function ChatWidget() {
     if (!userApiKey) {
       setMessages(prev => [...prev, {
         id: Date.now().toString(),
-        text: "Error: No se encontró la API Key en tu sesión. Por favor, cierra sesión y vuelve a entrar.",
+        text: "Your API key was not found. Please sign out and sign in again.",
         isUser: false
       }])
       setIsTyping(false)
