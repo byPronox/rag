@@ -26,6 +26,10 @@ export function formatBucket(start: string, bucket: "hour" | "day" | "week", lon
   return long && bucket === "week" ? `Week of ${day}` : day
 }
 
+export function formatDateTime(value: string): string {
+  return new Date(value).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" })
+}
+
 export function formatRelativeTime(value: string): string {
   const seconds = Math.round((new Date(value).getTime() - Date.now()) / 1000)
   const formatter = new Intl.RelativeTimeFormat(LOCALE, { numeric: "auto" })

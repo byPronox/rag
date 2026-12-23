@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Generic, Literal, TypeVar
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field
 
@@ -85,6 +85,7 @@ class AIModelUpdate(BaseModel):
 
 
 TimeRange = Literal["24h", "7d", "30d", "90d", "all"]
+LogEntry = TypeVar("LogEntry")
 
 
 class UsageTotals(BaseModel):
@@ -143,6 +144,46 @@ class SystemOverviewResponse(BaseModel):
     indexed_products: int
     active_api_keys: int
     recent_activity: list[ActivityEntry]
+
+
+class ChatSessionLog(BaseModel):
+    session_id: str
+    user_id: int
+    email: str
+    company: str | None
+    last_question: str | None
+    messages: int
+    tokens: int
+    last_at: datetime
+
+
+class ChatMessageLog(BaseModel):
+    id: int
+    session_id: str
+    email: str
+    company: str | None
+    role: str | None
+    message: str | None
+    tokens: int | None
+    latency_ms: int | None
+    created_at: datetime
+
+
+class SearchLog(BaseModel):
+    id: int
+    email: str
+    company: str | None
+    query: str | None
+    results: int | None
+    similarity: int | None
+    latency_ms: int | None
+    created_at: datetime
+
+
+class LogPage(BaseModel, Generic[LogEntry]):
+    total: int
+    latest_at: datetime | None
+    items: list[LogEntry]
 
 
 class CompanyResponse(BaseModel):

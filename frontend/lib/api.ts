@@ -28,6 +28,7 @@ export const ADMIN_ENDPOINTS = {
   models: `${CORE_API_URL}/api/v1/admin/models`,
   metrics: `${CORE_API_URL}/api/v1/admin/metrics`,
   overview: `${CORE_API_URL}/api/v1/admin/overview`,
+  logs: `${CORE_API_URL}/api/v1/admin/logs`,
   settings: `${CORE_API_URL}/api/v1/admin/settings`,
   platforms: `${CORE_API_URL}/api/v1/admin/platforms`,
 }
@@ -268,9 +269,12 @@ export interface SystemMetrics {
   tenant_activity: TenantActivity[]
 }
 
+function getUtcOffset(): number {
+  return -new Date().getTimezoneOffset()
+}
+
 export async function getSystemMetrics(range: TimeRange): Promise<SystemMetrics> {
-  const utcOffset = -new Date().getTimezoneOffset()
-  return apiGet<SystemMetrics>(`${ADMIN_ENDPOINTS.metrics}?range=${range}&utc_offset=${utcOffset}`)
+  return apiGet<SystemMetrics>(`${ADMIN_ENDPOINTS.metrics}?range=${range}&utc_offset=${getUtcOffset()}`)
 }
 
 export interface ActivityEntry {
@@ -292,6 +296,87 @@ export interface SystemOverview {
 export async function getSystemOverview(): Promise<SystemOverview> {
   return apiGet<SystemOverview>(ADMIN_ENDPOINTS.overview)
 }
+
+export interface LogPage<T> {
+  total: number
+  latest_at: string | null
+  items: T[]
+}
+
+export interface ChatSessionLog {
+  session_id: string
+  user_id: number
+  email: string
+  company: string | null
+  last_question: string | null
+  messages: number
+  tokens: number
+  last_at: string
+}
+
+export interface ChatMessageLog {
+  id: number
+  session_id: string
+  email: string
+  company: string | null
+  role: "user" | "assistant" | null
+  message: string | null
+  tokens: number | null
+  latency_ms: number | null
+  created_at: string
+}
+
+export interface SearchLog {
+  id: number
+  email: string
+  company: string | null
+  query: string | null
+  results: number | null
+  similarity: number | null
+  latency_ms: number | null
+  created_at: string
+}
+
+export interface LogFilters {
+  range: TimeRange
+  user_id?: number
+  search?: string
+  session_id?: string
+  has_results?: boolean
+}
+
+const LOG_EXPORT_PAGE_SIZE = 2000
+
+function getLogs<T>(log: string, filters: LogFilters, page: number, pageSize: number): Promise<LogPage<T>> {
+  const params = new URLSearchParams({
+    utc_offset: String(getUtcOffset()),
+    page: String(page),
+    page_size: String(pageSize),
+  })
+  for (const [name, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== "") params.set(name, String(value))
+  }
+  return apiGet<LogPage<T>>(`${ADMIN_ENDPOINTS.logs}/${log}?${params}`)
+}
+
+async function getAllLogs<T>(log: string, filters: LogFilters): Promise<T[]> {
+  const items: T[] = []
+  for (let page = 1; ; page++) {
+    const result = await getLogs<T>(log, filters, page, LOG_EXPORT_PAGE_SIZE)
+    items.push(...result.items)
+    if (result.items.length < LOG_EXPORT_PAGE_SIZE) return items
+  }
+}
+
+export const getChatLogs = (filters: LogFilters, page: number, pageSize: number) =>
+  getLogs<ChatSessionLog>("chats", filters, page, pageSize)
+
+export const getSearchLogs = (filters: LogFilters, page: number, pageSize: number) =>
+  getLogs<SearchLog>("searches", filters, page, pageSize)
+
+export const getAllMessageLogs = (filters: LogFilters) => getAllLogs<ChatMessageLog>("messages", filters)
+
+export const getAllSearchLogs = (filters: LogFilters) => getAllLogs<SearchLog>("searches", filters)
 
 // ==========================================
 // ADMIN SETTINGS (Configuraciones Globales)

@@ -64,10 +64,16 @@ PASSWORD_HASH = get_password_hash(PASSWORD)
 FRONTEND_ORIGIN = "https://panel.example.com"
 
 
+def _add_postgres_functions(connection, _):
+    connection.create_function("floor", 1, math.floor)
+    connection.create_function(
+        "translate", 3, lambda text, source, target: text and text.translate(str.maketrans(source, target)))
+
+
 @pytest.fixture
 def db():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    event.listen(engine, "connect", lambda connection, _: connection.create_function("floor", 1, math.floor))
+    event.listen(engine, "connect", _add_postgres_functions)
     Base.metadata.create_all(engine)
     session = sessionmaker(bind=engine, autoflush=False)()
     session.add_all([

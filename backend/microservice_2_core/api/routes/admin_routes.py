@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 from api.deps import CurrentAdmin, DbSession, get_current_admin
 from api.routes.auth_routes import register_user
 from config.settings import settings
-from database import analytics
+from database import analytics, logs
 from database.accounts import change_password, find_platform, find_user_config, rotate_api_key, set_account_active
 from models.schema import AIModel, GlobalSetting, Platform, User
 from schemas.pydantic_models import (
@@ -15,10 +15,14 @@ from schemas.pydantic_models import (
     AIModelResponse,
     AIModelUpdate,
     ApiKeyResponse,
+    ChatMessageLog,
+    ChatSessionLog,
     GlobalSettingsUpdate,
+    LogPage,
     PasswordReset,
     PlatformResponse,
     PlatformUpdate,
+    SearchLog,
     SystemMetricsResponse,
     SystemOverviewResponse,
     TimeRange,
@@ -28,7 +32,11 @@ from security.session_cookie import set_session_cookie
 
 GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models"
 EXCLUDED_MODEL_KEYWORDS = ("whisper", "tool")
+MAX_LOG_PAGE_SIZE = 2000
 BUCKET_NAMES = {analytics.HOUR: "hour", analytics.DAY: "day", analytics.WEEK: "week"}
+
+RangeParam = Annotated[TimeRange, Query(alias="range")]
+UtcOffsetParam = Annotated[int, Query(ge=-840, le=840, description="Minutos respecto a UTC")]
 
 router = APIRouter(dependencies=[Depends(get_current_admin)])
 
@@ -226,8 +234,8 @@ def sync_models_with_groq(db: DbSession):
 @router.get("/metrics", response_model=SystemMetricsResponse, summary="Consultar el uso del sistema en un período")
 def get_system_metrics(
     db: DbSession,
-    time_range: Annotated[TimeRange, Query(alias="range")] = "7d",
-    utc_offset: Annotated[int, Query(ge=-840, le=840, description="Minutos respecto a UTC")] = 0,
+    time_range: RangeParam = "7d",
+    utc_offset: UtcOffsetParam = 0,
 ):
     period = analytics.build_period(db, time_range, utc_offset)
     return {
@@ -245,3 +253,44 @@ def get_system_metrics(
 @router.get("/overview", response_model=SystemOverviewResponse, summary="Consultar el estado general del sistema")
 def get_system_overview(db: DbSession):
     return {**analytics.platform_totals(db), "recent_activity": analytics.recent_activity(db)}
+
+
+def _get_log_filters(
+    db: DbSession,
+    time_range: RangeParam = "7d",
+    utc_offset: UtcOffsetParam = 0,
+    user_id: int | None = None,
+    search: Annotated[str | None, Query(max_length=200)] = None,
+) -> logs.LogFilters:
+    return logs.LogFilters(analytics.build_period(db, time_range, utc_offset), user_id, search and search.strip())
+
+
+def _get_log_page(
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=MAX_LOG_PAGE_SIZE)] = 20,
+) -> logs.Page:
+    return logs.Page(page, page_size)
+
+
+LogFiltersParam = Annotated[logs.LogFilters, Depends(_get_log_filters)]
+LogPageParam = Annotated[logs.Page, Depends(_get_log_page)]
+
+
+@router.get(
+    "/logs/chats", response_model=LogPage[ChatSessionLog], summary="Listar las conversaciones de todos los tenants")
+def get_chat_logs(db: DbSession, filters: LogFiltersParam, page: LogPageParam):
+    return logs.chat_sessions(db, filters, page)
+
+
+@router.get(
+    "/logs/messages",
+    response_model=LogPage[ChatMessageLog],
+    summary="Consultar los mensajes completos de las conversaciones",
+)
+def get_message_logs(db: DbSession, filters: LogFiltersParam, page: LogPageParam, session_id: str | None = None):
+    return logs.chat_messages(db, filters, page, session_id)
+
+
+@router.get("/logs/searches", response_model=LogPage[SearchLog], summary="Listar las búsquedas de todos los tenants")
+def get_search_logs(db: DbSession, filters: LogFiltersParam, page: LogPageParam, has_results: bool | None = None):
+    return logs.searches(db, filters, page, has_results)
