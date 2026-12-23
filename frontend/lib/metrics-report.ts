@@ -1,5 +1,5 @@
 import { downloadCsv, toLocalDateTime, type Cell } from "./csv"
-import type { QueryStats, SystemMetrics, TimeRange } from "./api"
+import type { CompanyMetrics, QueryStats, SystemMetrics, TimeRange, UsageReport } from "./api"
 
 export const RANGE_LABELS: Record<TimeRange, string> = {
   "24h": "Last 24 hours",
@@ -13,10 +13,10 @@ function queryRows(title: string, queries: QueryStats[]): Cell[][] {
   return [[title], ["Query", "Searches", "Avg similarity (%)"], ...queries.map((q) => [q.query, q.hits, q.similarity]), []]
 }
 
-export function downloadMetricsReport(metrics: SystemMetrics) {
+function downloadReport(name: string, title: string, metrics: UsageReport, details: Cell[][]) {
   const { totals } = metrics
   const rows: Cell[][] = [
-    ["RAG Intelligence - System report"],
+    [title],
     ["Period", RANGE_LABELS[metrics.range]],
     ["Generated", toLocalDateTime(new Date())],
     [],
@@ -30,9 +30,7 @@ export function downloadMetricsReport(metrics: SystemMetrics) {
     ["Search success rate (%)", totals.search_success_rate === null ? null : Math.round(totals.search_success_rate)],
     ["Avg search response (ms)", totals.avg_search_latency_ms],
     [],
-    ["Tenant activity"],
-    ["Tenant", "Chat questions", "Searches", "Tokens"],
-    ...metrics.tenant_activity.map((t) => [t.email, t.chats, t.searches, t.tokens]),
+    ...details,
     [],
     ...queryRows("Top search queries", metrics.top_queries),
     ...queryRows("Searches without results", metrics.queries_without_results),
@@ -41,5 +39,24 @@ export function downloadMetricsReport(metrics: SystemMetrics) {
     ...metrics.timeline.map((p) => [toLocalDateTime(p.start), p.chats, p.searches, p.searches_without_results]),
   ]
 
-  downloadCsv(`rag-report-${metrics.range}`, rows)
+  downloadCsv(`${name}-${metrics.range}`, rows)
+}
+
+export function downloadMetricsReport(metrics: SystemMetrics) {
+  downloadReport("rag-report", "RAG Intelligence - System report", metrics, [
+    ["Tenant activity"],
+    ["Tenant", "Chat questions", "Searches", "Tokens"],
+    ...metrics.tenant_activity.map((t) => [t.email, t.chats, t.searches, t.tokens]),
+  ])
+}
+
+export function downloadCompanyReport(company: string, metrics: CompanyMetrics) {
+  const { catalog } = metrics
+  downloadReport("rag-company-report", `RAG Intelligence - ${company}`, metrics, [
+    ["Catalog"],
+    ["Products", catalog.products],
+    ["Indexed for semantic search", catalog.indexed],
+    ["Out of stock", catalog.out_of_stock],
+    ["Last sync", catalog.last_sync_at && toLocalDateTime(catalog.last_sync_at)],
+  ])
 }

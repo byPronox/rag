@@ -1,18 +1,17 @@
 "use client"
 
-import { Bell, HelpCircle, Menu, Store } from "lucide-react"
+import { Menu, Store } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useAuth } from "@/lib/auth-context"
-import { useCompany } from "@/lib/company-context" // <--- IMPORTAMOS EL NUEVO CONTEXTO
+import { useCompany } from "@/lib/company-context"
 
 interface UserHeaderProps {
-  title?: string
   onMenuClick?: () => void
 }
 
-export function UserHeader({ title = "User Dashboard", onMenuClick }: UserHeaderProps) {
+export function UserHeader({ onMenuClick }: UserHeaderProps) {
   const { user } = useAuth()
   const { companies, activeCompany, setActiveCompanyId, isLoadingCompanies } = useCompany()
 
@@ -21,27 +20,26 @@ export function UserHeader({ title = "User Dashboard", onMenuClick }: UserHeader
   }
 
   // Agrupamos las compañías por plataforma (ej. { odoo: [comp1, comp2], shopify: [comp3] })
-  const groupedCompanies = companies.reduce((acc, company) => {
+  const groupedCompanies = companies.reduce((groups, company) => {
     const plat = company.platform.toUpperCase()
-    if (!acc[plat]) acc[plat] = []
-    acc[plat].push(company)
-    return acc
+    if (!groups[plat]) groups[plat] = []
+    groups[plat].push(company)
+    return groups
   }, {} as Record<string, typeof companies>)
 
   return (
-    <header className="sticky top-0 z-40 flex h-16 items-center justify-between border-b border-border bg-card px-6">
+    <header className="sticky top-0 z-40 flex h-16 items-center justify-between border-b border-border bg-card px-4 sm:px-6">
       <div className="flex items-center gap-4 md:gap-6">
         {/* Mobile menu button */}
         <Button
           variant="ghost"
           size="icon"
           className="md:hidden"
+          aria-label="Open menu"
           onClick={onMenuClick}
         >
           <Menu className="h-5 w-5" />
         </Button>
-        
-        <h2 className="text-lg font-semibold text-foreground hidden lg:block">{title}</h2>
         
         {/* EL SELECTOR GLOBAL DE COMPAÑÍAS */}
         <div className="flex items-center gap-2">
@@ -51,14 +49,11 @@ export function UserHeader({ title = "User Dashboard", onMenuClick }: UserHeader
             value={activeCompany?.company_id || ""} 
             onValueChange={setActiveCompanyId}
           >
-            <SelectTrigger className="w-[200px] sm:w-[240px] h-9 bg-muted/30 border-border">
-              <SelectValue placeholder={isLoadingCompanies ? "Loading..." : "Select a company"} />
+            <SelectTrigger aria-label="Active company" className="w-[180px] sm:w-[280px] h-9 bg-muted/30 border-border">
+              <SelectValue placeholder={isLoadingCompanies ? "Loading..." : "No companies yet"} />
             </SelectTrigger>
             <SelectContent>
-              {companies.length === 0 && !isLoadingCompanies ? (
-                <SelectItem value="none" disabled>No companies yet (sync your store)</SelectItem>
-              ) : (
-                Object.entries(groupedCompanies).map(([platform, platCompanies]) => (
+              {Object.entries(groupedCompanies).map(([platform, platCompanies]) => (
                   <SelectGroup key={platform}>
                     <SelectLabel className="text-xs font-bold text-muted-foreground tracking-wider uppercase">
                       Platform: {platform}
@@ -69,25 +64,13 @@ export function UserHeader({ title = "User Dashboard", onMenuClick }: UserHeader
                       </SelectItem>
                     ))}
                   </SelectGroup>
-                ))
-              )}
+                ))}
             </SelectContent>
           </Select>
         </div>
       </div>
 
       <div className="flex items-center gap-2">
-        {/* Notifications */}
-        <Button variant="ghost" size="icon" className="relative hidden sm:flex">
-          <Bell className="h-5 w-5 text-muted-foreground" />
-          <span className="absolute top-2 right-2 w-2 h-2 bg-primary rounded-full" />
-        </Button>
-
-        {/* Help */}
-        <Button variant="ghost" size="icon" className="hidden sm:flex">
-          <HelpCircle className="h-5 w-5 text-muted-foreground" />
-        </Button>
-
         {/* Avatar */}
         <Avatar className="h-8 w-8 border border-border ml-2">
           <AvatarFallback className="bg-primary text-primary-foreground text-xs font-medium">

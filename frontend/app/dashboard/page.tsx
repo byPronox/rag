@@ -1,309 +1,194 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
-import { useCompany } from "@/lib/company-context"
-import { getDashboardMetrics, DashboardMetrics, ActivityItem } from "@/lib/api"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Button } from "@/components/ui/button"
-import { Spinner } from "@/components/ui/spinner"
-import { formatDistanceToNow } from "date-fns"
 import {
-  MessageSquare,
-  Search,
-  Package,
-  Activity,
-  ArrowUpRight,
   Code,
+  Cpu,
   Download,
-  Settings2,
-  Cpu
+  History,
+  MessageSquare,
+  Package,
+  PackageX,
+  Search,
+  SearchCheck,
+  SearchCode,
 } from "lucide-react"
+import { Notice } from "@/components/panel/notice"
+import { PeriodSelect } from "@/components/panel/period-select"
+import { QueryList } from "@/components/panel/query-list"
+import { RecentActivity } from "@/components/panel/recent-activity"
+import { StatCard } from "@/components/panel/stat-card"
+import { ChatActivityChart, SearchVolumeChart } from "@/components/panel/usage-charts"
+import { EMBED_HASH } from "@/components/user/embed-dialog"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Skeleton } from "@/components/ui/skeleton"
+import { getCompanyMetrics, type CatalogSummary, type CompanyMetrics, type TimeRange } from "@/lib/api"
+import { useActiveCompany } from "@/lib/company-context"
+import { formatCompact, formatDuration, formatNumber, formatPercent, formatRelativeTime } from "@/lib/format"
+import { downloadCompanyReport } from "@/lib/metrics-report"
 
-// Metric card component
-function MetricCard({
-  title,
-  value,
-  icon: Icon,
-  description
-}: {
-  title: string
-  value: string | number
-  icon: React.ElementType
-  description?: string
-}) {
-  return (
-    <Card>
-      <CardContent className="p-6">
-        <div className="flex justify-between items-start mb-4">
-          <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-            {title}
-          </span>
-          <Icon className="h-5 w-5 text-muted-foreground" />
-        </div>
-        <div>
-          <div className="text-3xl font-semibold text-foreground">{value}</div>
-          {description && (
-            <div className="text-xs text-muted-foreground mt-2">
-              {description}
-            </div>
-          )}
-        </div>
-      </CardContent>
-    </Card>
-  )
+const QUICK_LINKS = [
+  { label: "Get Chatbot Script", href: `/dashboard/chatbot${EMBED_HASH}`, icon: Code },
+  { label: "Get Search Script", href: `/dashboard/search${EMBED_HASH}`, icon: SearchCode },
+  { label: "View Products", href: "/dashboard/products", icon: Package },
+  { label: "View History", href: "/dashboard/history", icon: History },
+]
+
+function syncStatus({ products, indexed, last_sync_at: lastSync }: CatalogSummary): string {
+  if (products === 0) return "Nothing synced yet"
+  const status = indexed === products ? "All indexed" : `${formatNumber(indexed)} indexed`
+  return lastSync ? `${status} · synced ${formatRelativeTime(lastSync)}` : status
 }
 
-// Activity row component
-function ActivityRow({
-  type,
-  detail,
-  status,
-  time,
-}: ActivityItem) {
-  
-  // Try to parse ISO string to a human-readable format if it's a date string
-  let displayTime = time;
-  try {
-    if (time && time.includes('T')) {
-      displayTime = formatDistanceToNow(new Date(time), { addSuffix: true });
-    }
-  } catch (e) {
-    // keep original string if parsing fails
-  }
+export default function DashboardPage() {
+  const company = useActiveCompany()
+  const [range, setRange] = useState<TimeRange>("30d")
+  const [metrics, setMetrics] = useState<CompanyMetrics | null>(null)
+  const [error, setError] = useState("")
+  const [isLoading, setIsLoading] = useState(true)
 
-  return (
-    <tr className="hover:bg-muted/50 transition-colors">
-      <td className="px-6 py-4">
-        <span className={`inline-flex items-center px-2.5 py-0.5 rounded text-xs font-medium border ${
-          type === 'Chat' ? 'bg-blue-500/10 text-blue-500 border-blue-500/20' : 
-          type === 'Search' ? 'bg-purple-500/10 text-purple-500 border-purple-500/20' : 
-          'bg-green-500/10 text-green-500 border-green-500/20'
-        }`}>
-          {type}
-        </span>
-      </td>
-      <td className="px-6 py-4 text-sm text-foreground max-w-xs truncate">{detail}</td>
-      <td className="px-6 py-4">
-        <span className="inline-flex items-center px-2.5 py-0.5 rounded text-xs font-medium bg-muted text-foreground border border-border">
-          {status}
-        </span>
-      </td>
-      <td className="px-6 py-4 text-right text-sm text-muted-foreground whitespace-nowrap">
-        {displayTime}
-      </td>
-    </tr>
-  )
-}
-
-export default function UserDashboardPage() {
-  const { activeCompany, isLoadingCompanies } = useCompany()
-  const [metrics, setMetrics] = useState<DashboardMetrics | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
+  const load = useCallback((isCurrent: () => boolean = () => true) => {
+    setIsLoading(true)
+    getCompanyMetrics(company.company_id, range)
+      .then((data) => {
+        if (!isCurrent()) return
+        setMetrics(data)
+        setError("")
+      })
+      .catch((err: Error) => isCurrent() && setError(err.message))
+      .finally(() => isCurrent() && setIsLoading(false))
+  }, [company.company_id, range])
 
   useEffect(() => {
-    async function fetchMetrics() {
-      if (activeCompany) {
-        setIsLoading(true)
-        try {
-          const data = await getDashboardMetrics(activeCompany.company_id)
-          setMetrics(data)
-        } catch (error) {
-          console.error("Error fetching dashboard metrics:", error)
-        } finally {
-          setIsLoading(false)
-        }
-      } else {
-        setMetrics(null)
-      }
+    let isMounted = true
+    load(() => isMounted)
+    return () => {
+      isMounted = false
     }
+  }, [load])
 
-    fetchMetrics()
-  }, [activeCompany])
-
-  if (isLoadingCompanies || !metrics) {
-    return (
-      <div className="space-y-6 animate-in fade-in duration-500 max-w-7xl mx-auto">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="space-y-2">
-            <Skeleton className="h-8 w-48" />
-            <Skeleton className="h-4 w-72" />
-          </div>
-          <Skeleton className="h-10 w-32" />
-        </div>
-        
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-           {Array.from({length: 4}).map((_, i) => <Skeleton key={i} className="h-32 w-full" />)}
-        </div>
-
-        <div className="grid gap-6 md:grid-cols-7">
-           <Skeleton className="md:col-span-4 h-[400px] w-full" />
-           <Skeleton className="md:col-span-3 h-[400px] w-full" />
-        </div>
-      </div>
-    )
-  }
-
-  if (!activeCompany) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center space-y-4">
-        <div className="w-16 h-16 bg-muted rounded-full flex items-center justify-center">
-          <Activity className="w-8 h-8 text-muted-foreground" />
-        </div>
-        <div>
-          <h2 className="text-xl font-semibold text-foreground">No Company Selected</h2>
-          <p className="text-muted-foreground mt-1 max-w-sm">
-            Please select a company from the sidebar to view its metrics.
-          </p>
-        </div>
-      </div>
-    )
-  }
+  const previous = metrics?.previous_totals
 
   return (
-    <div className="max-w-7xl mx-auto space-y-8 animate-in fade-in duration-500">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+    <div className="max-w-7xl mx-auto space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-foreground">Dashboard Overview</h1>
-          <p className="text-muted-foreground mt-1">
-            Real-time metrics for <span className="font-medium text-foreground">{activeCompany.name}</span>
-          </p>
+          <h1 className="text-2xl font-semibold text-foreground">{company.name}</h1>
+          <p className="text-muted-foreground mt-1">Usage of your assistant and your semantic search.</p>
         </div>
-        <Button onClick={() => window.print()} className="gap-2 print:hidden">
-          <Download className="h-4 w-4" />
-          Export Report
-        </Button>
-      </div>
-
-      {/* Metrics Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-         <MetricCard 
-            title="Chatbot Interactions" 
-            value={metrics?.total_chats || 0} 
-            icon={MessageSquare} 
-            description="Total messages sent by users"
-         />
-         <MetricCard 
-            title="Searches Performed" 
-            value={metrics?.total_searches || 0} 
-            icon={Search} 
-            description="Total semantic searches"
-         />
-         <MetricCard 
-            title="Exported Products" 
-            value={metrics?.total_products || 0} 
-            icon={Package} 
-            description="Active products in vector DB"
-         />
-         <MetricCard 
-            title="Tokens Consumed" 
-            value={metrics?.tokens_used?.toLocaleString() || 0} 
-            icon={Cpu} 
-            description="Total LLM tokens processed"
-         />
-      </div>
-
-      {/* Two column layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Recent History Table */}
-        <div className="lg:col-span-2">
-          <Card className="h-full flex flex-col">
-            <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle className="text-lg">Recent Activity</CardTitle>
-              <Link href="/dashboard/history">
-                <Button variant="link" className="gap-1 text-primary">
-                  View All <ArrowUpRight className="h-4 w-4" />
-                </Button>
-              </Link>
-            </CardHeader>
-            <CardContent className="p-0 flex-1">
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead className="bg-muted/50 border-y border-border">
-                    <tr>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                        Type
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                        Detail
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                        Status
-                      </th>
-                      <th className="px-6 py-3 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                        Time
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {metrics?.recent_activity?.length ? (
-                      metrics.recent_activity.map((activity, index) => (
-                        <ActivityRow key={index} {...activity} />
-                      ))
-                    ) : (
-                      <tr>
-                        <td colSpan={4} className="px-6 py-8 text-center text-sm text-muted-foreground">
-                          No recent activity found.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-            {metrics?.recent_activity?.length ? (
-              <div className="px-6 py-3 border-t border-border flex items-center justify-between text-sm text-muted-foreground">
-                <span>Showing {metrics.recent_activity.length} recent activities</span>
-              </div>
-            ) : null}
-          </Card>
-        </div>
-
-        {/* Quick Actions / Scripts */}
-        <div className="space-y-6">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg">Implementation Scripts</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <p className="text-sm text-muted-foreground mb-4">
-                Generate or copy the necessary scripts for your e-commerce.
-              </p>
-              <Button variant="outline" className="w-full justify-start gap-2">
-                <Code className="h-4 w-4" />
-                Get Chatbot Script
-              </Button>
-              <Button variant="outline" className="w-full justify-start gap-2">
-                <Search className="h-4 w-4" />
-                Get Search Script
-              </Button>
-            </CardContent>
-          </Card>
-
-          {/* Quick Config */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg">Quick Access</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <Link href="/dashboard/products" passHref>
-                <Button variant="ghost" className="w-full justify-start gap-2 border border-border/50 mb-3">
-                  <Package className="h-4 w-4 text-primary" />
-                  View Exported Products
-                </Button>
-              </Link>
-              <Link href="/dashboard/chatbot" passHref>
-                <Button variant="ghost" className="w-full justify-start gap-2 border border-border/50">
-                  <Settings2 className="h-4 w-4 text-primary" />
-                  Configure Chatbot
-                </Button>
-              </Link>
-            </CardContent>
-          </Card>
+        <div className="flex items-center gap-3">
+          <PeriodSelect value={range} onChange={setRange} />
+          <Button
+            className="gap-2"
+            disabled={!metrics || isLoading}
+            onClick={() => metrics && downloadCompanyReport(company.name, metrics)}
+          >
+            <Download className="h-4 w-4" />
+            Export Report
+          </Button>
         </div>
       </div>
+
+      {error && <Notice onRetry={() => load()}>{error}</Notice>}
+
+      {!metrics ? (
+        isLoading && (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-32 w-full" />)}
+            </div>
+            <Skeleton className="h-80 w-full" />
+          </>
+        )
+      ) : (
+        <div className={`space-y-6 transition-opacity ${isLoading ? "opacity-50" : ""}`}>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <StatCard
+              title="Synced Products"
+              value={formatNumber(metrics.catalog.products)}
+              icon={Package}
+              hint={syncStatus(metrics.catalog)}
+            />
+            <StatCard
+              title="Out of Stock"
+              value={formatNumber(metrics.catalog.out_of_stock)}
+              icon={PackageX}
+              hint="Ranked lower in the search results"
+            />
+            <StatCard
+              title="Token Usage"
+              value={formatCompact(metrics.totals.tokens)}
+              icon={Cpu}
+              trend={previous ? { current: metrics.totals.tokens, previous: previous.tokens, better: "neutral" } : undefined}
+            />
+            <StatCard
+              title="Searches"
+              value={formatNumber(metrics.totals.searches)}
+              icon={Search}
+              trend={previous ? { current: metrics.totals.searches, previous: previous.searches } : undefined}
+            />
+            <StatCard
+              title="Search Success Rate"
+              value={formatPercent(metrics.totals.search_success_rate)}
+              icon={SearchCheck}
+              hint={`${formatNumber(metrics.totals.searches_without_results)} searches without results`}
+              trend={previous ? {
+                current: metrics.totals.search_success_rate,
+                previous: previous.search_success_rate,
+                inPoints: true,
+              } : undefined}
+            />
+            <StatCard
+              title="Chat Questions"
+              value={formatNumber(metrics.totals.chats)}
+              icon={MessageSquare}
+              hint={`${formatDuration(metrics.totals.avg_chat_latency_ms)} average response`}
+              trend={previous ? { current: metrics.totals.chats, previous: previous.chats } : undefined}
+            />
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <SearchVolumeChart timeline={metrics.timeline} bucket={metrics.bucket} />
+            <ChatActivityChart timeline={metrics.timeline} bucket={metrics.bucket} />
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <QueryList
+              title="Top Search Queries"
+              description="Most frequent searches in this period"
+              emptyText="No searches in this period."
+              queries={metrics.top_queries}
+            />
+            <QueryList
+              title="Searches Without Results"
+              description="What shoppers looked for and did not find"
+              emptyText="Every search returned products."
+              queries={metrics.queries_without_results}
+            />
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <RecentActivity entries={metrics.recent_activity} />
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Quick Actions</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {QUICK_LINKS.map(({ label, href, icon: Icon }) => (
+                  <Button key={href} variant="outline" className="w-full justify-start gap-2" asChild>
+                    <Link href={href}>
+                      <Icon className="h-4 w-4" />
+                      {label}
+                    </Link>
+                  </Button>
+                ))}
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

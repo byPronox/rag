@@ -1,6 +1,7 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
+import { toast } from "sonner"
 import { useAuth } from "@/lib/auth-context"
 import { updateUserPassword, logoutAllDevices, regenerateMyApiKey } from "@/lib/api"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -8,15 +9,20 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
-import { Skeleton } from "@/components/ui/skeleton"
+import { ConfirmButton } from "@/components/user/confirm-button"
+import { copyToClipboard } from "@/lib/clipboard"
 import { Spinner } from "@/components/ui/spinner"
-import { Settings, Key, ShieldAlert, LogOut, RefreshCw, Eye, EyeOff, Copy, Check } from "lucide-react"
+import { Key, ShieldAlert, LogOut, RefreshCw, Eye, EyeOff, Copy } from "lucide-react"
 
 export default function UserSettingsPage() {
   const { user, login } = useAuth()
   
   // Tabs state
   const [activeTab, setActiveTab] = useState("security")
+
+  useEffect(() => {
+    if (window.location.hash === "#api-key") setActiveTab("apikeys")
+  }, [])
   
   // Password State
   const [currentPassword, setCurrentPassword] = useState("")
@@ -31,7 +37,6 @@ export default function UserSettingsPage() {
   // API Key State
   const [showApiKey, setShowApiKey] = useState(false)
   const [isRegeneratingKey, setIsRegeneratingKey] = useState(false)
-  const [copied, setCopied] = useState(false)
 
   // -----------------------------------------------------
   // Security Handlers
@@ -67,18 +72,13 @@ export default function UserSettingsPage() {
   }
 
   const handleLogoutAll = async () => {
-    if (!window.confirm("Are you sure you want to log out from ALL devices? You will be logged out of this device as well.")) {
-      return
-    }
-
     setIsLoggingOutAll(true)
     try {
       await logoutAllDevices()
       // Force a page reload which will trigger auth-context to see the session is dead
       window.location.href = "/login" 
     } catch (error) {
-      console.error("Failed to log out of all devices", error)
-      alert("Failed to log out of all devices. Please try again.")
+      toast.error(error instanceof Error ? error.message : "Failed to log out of all devices.")
       setIsLoggingOutAll(false)
     }
   }
@@ -87,10 +87,6 @@ export default function UserSettingsPage() {
   // API Key Handlers
   // -----------------------------------------------------
   const handleRegenerateApiKey = async () => {
-    if (!window.confirm("WARNING: Regenerating your API key will immediately break any existing integrations using the old key. Proceed?")) {
-      return
-    }
-
     setIsRegeneratingKey(true)
     try {
       const res = await regenerateMyApiKey()
@@ -98,20 +94,11 @@ export default function UserSettingsPage() {
       if (user) {
         login({ ...user, api_key: res.api_key })
       }
-      alert("API Key regenerated successfully!")
+      toast.success("API key regenerated. Update it in your store and in the embed codes.")
     } catch (error) {
-      console.error("Failed to regenerate API key", error)
-      alert("Failed to regenerate API key.")
+      toast.error(error instanceof Error ? error.message : "Failed to regenerate the API key.")
     } finally {
       setIsRegeneratingKey(false)
-    }
-  }
-
-  const handleCopyKey = () => {
-    if (user?.api_key) {
-      navigator.clipboard.writeText(user.api_key)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
     }
   }
 
@@ -182,7 +169,7 @@ export default function UserSettingsPage() {
                 </div>
                 
                 {passwordMessage.text && (
-                  <div className={`text-sm font-medium p-2 rounded border ${passwordMessage.type === 'error' ? 'text-red-500 bg-red-500/10 border-red-500/20' : 'text-green-500 bg-green-500/10 border-green-500/20'}`}>
+                  <div className={`text-sm font-medium p-2 rounded border ${passwordMessage.type === 'error' ? 'text-red-700 bg-red-100 border-red-200' : 'text-green-700 bg-green-100 border-green-200'}`}>
                     {passwordMessage.text}
                   </div>
                 )}
@@ -205,14 +192,17 @@ export default function UserSettingsPage() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <Button 
-                variant="destructive" 
-                onClick={handleLogoutAll} 
+              <ConfirmButton
+                variant="destructive"
                 disabled={isLoggingOutAll}
+                title="Log out of all devices?"
+                description="Every open session will be closed, including this one. You will need to sign in again."
+                confirmLabel="Log out"
+                onConfirm={handleLogoutAll}
               >
-                {isLoggingOutAll ? <Spinner className="w-4 h-4 mr-2" /> : <LogOut className="w-4 h-4 mr-2" />}
+                {isLoggingOutAll ? <Spinner className="w-4 h-4" /> : <LogOut className="w-4 h-4" />}
                 Log out of all devices
-              </Button>
+              </ConfirmButton>
             </CardContent>
           </Card>
         </TabsContent>
@@ -233,6 +223,7 @@ export default function UserSettingsPage() {
                 <div className="flex gap-2">
                   <div className="relative flex-1 max-w-md">
                     <Input 
+                      aria-label="API key"
                       type={showApiKey ? "text" : "password"} 
                       value={user?.api_key || "No key generated"} 
                       readOnly
@@ -243,18 +234,24 @@ export default function UserSettingsPage() {
                       variant="ghost"
                       size="icon"
                       className="absolute right-0 top-0 h-full px-3 text-muted-foreground hover:text-foreground"
+                      aria-label={showApiKey ? "Hide API key" : "Show API key"}
                       onClick={() => setShowApiKey(!showApiKey)}
                     >
                       {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </Button>
                   </div>
-                  <Button variant="outline" onClick={handleCopyKey} className="shrink-0 gap-2">
-                    {copied ? <Check className="w-4 h-4 text-green-500" /> : <Copy className="w-4 h-4" />}
-                    {copied ? "Copied!" : "Copy"}
+                  <Button
+                    variant="outline"
+                    className="shrink-0 gap-2"
+                    disabled={!user?.api_key}
+                    onClick={() => user?.api_key && copyToClipboard(user.api_key, "API key")}
+                  >
+                    <Copy className="w-4 h-4" />
+                    Copy
                   </Button>
                 </div>
                 <p className="text-xs text-muted-foreground mt-2">
-                  Keep this key secret. Do not expose it in public client-side code if possible.
+                  Used by the connector of your store and by the chatbot and search widgets.
                 </p>
               </div>
 
@@ -266,15 +263,17 @@ export default function UserSettingsPage() {
                     Warning: Old integrations will stop working immediately.
                   </span>
                 </p>
-                <Button 
-                  variant="outline" 
-                  onClick={handleRegenerateApiKey}
+                <ConfirmButton
+                  variant="outline"
                   disabled={isRegeneratingKey}
-                  className="gap-2"
+                  title="Regenerate the API key?"
+                  description="The current key stops working immediately. The sync of your store and the widgets will fail until you update the key in both."
+                  confirmLabel="Regenerate"
+                  onConfirm={handleRegenerateApiKey}
                 >
                   {isRegeneratingKey ? <Spinner className="w-4 h-4" /> : <RefreshCw className="w-4 h-4" />}
                   Regenerate Key
-                </Button>
+                </ConfirmButton>
               </div>
 
             </CardContent>

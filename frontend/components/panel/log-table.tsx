@@ -13,12 +13,38 @@ interface LogTableProps {
   children: React.ReactNode
 }
 
+export function Pager({ total, page, onPageChange, className = "" }: {
+  total: number
+  page: number
+  onPageChange: (page: number) => void
+  className?: string
+}) {
+  const first = (page - 1) * LOG_PAGE_SIZE + 1
+  const last = Math.min(page * LOG_PAGE_SIZE, total)
+
+  return (
+    <div className={`flex flex-wrap items-center justify-between gap-3 ${className}`}>
+      <p className="text-sm text-muted-foreground">
+        {formatNumber(first)}–{formatNumber(last)} of {formatNumber(total)}
+      </p>
+      <div className="flex gap-2">
+        <Button variant="outline" size="sm" disabled={page === 1} onClick={() => onPageChange(page - 1)}>
+          <ChevronLeft className="h-4 w-4" />
+          Previous
+        </Button>
+        <Button variant="outline" size="sm" disabled={last >= total} onClick={() => onPageChange(page + 1)}>
+          Next
+          <ChevronRight className="h-4 w-4" />
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 export function LogTable({ columns, total, page, emptyText, onPageChange, children }: LogTableProps) {
   if (total === 0) {
     return <p className="px-6 py-10 border-t border-border text-center text-sm text-muted-foreground">{emptyText}</p>
   }
-  const first = (page - 1) * LOG_PAGE_SIZE + 1
-  const last = Math.min(page * LOG_PAGE_SIZE, total)
 
   return (
     <>
@@ -38,21 +64,7 @@ export function LogTable({ columns, total, page, emptyText, onPageChange, childr
           </tbody>
         </table>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 px-6 pt-4 border-t border-border">
-        <p className="text-sm text-muted-foreground">
-          Showing {formatNumber(first)}–{formatNumber(last)} of {formatNumber(total)}
-        </p>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" disabled={page === 1} onClick={() => onPageChange(page - 1)}>
-            <ChevronLeft className="h-4 w-4" />
-            Previous
-          </Button>
-          <Button variant="outline" size="sm" disabled={last >= total} onClick={() => onPageChange(page + 1)}>
-            Next
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
+      <Pager total={total} page={page} onPageChange={onPageChange} className="px-6 pt-4 border-t border-border" />
     </>
   )
 }

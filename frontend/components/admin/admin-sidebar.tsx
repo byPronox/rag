@@ -26,7 +26,7 @@ const secondaryNavigation = [
   { name: "Settings", href: "/admin/settings", icon: Settings },
 ]
 
-export function AdminSidebar() {
+export function AdminSidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const pathname = usePathname()
   const { logout, user, isLoggingOut } = useAuth()
 
@@ -35,7 +35,12 @@ export function AdminSidebar() {
   }
 
   return (
-    <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0">
+    <aside
+      className={cn(
+        "fixed inset-y-0 left-0 z-50 flex w-64 flex-col transition-all md:visible md:translate-x-0",
+        isOpen ? "visible translate-x-0" : "invisible -translate-x-full",
+      )}
+    >
       <div className="flex flex-col flex-grow bg-card border-r border-border pt-5 overflow-y-auto">
         {/* Logo */}
         <div className="flex items-center gap-3 px-6 mb-8 mt-2">
@@ -55,6 +60,7 @@ export function AdminSidebar() {
               <Link
                 key={item.name}
                 href={item.href}
+                onClick={onClose}
                 className={cn(
                   "flex items-center gap-3 px-4 py-2.5 text-sm font-medium rounded-lg transition-colors",
                   isActive
@@ -77,6 +83,7 @@ export function AdminSidebar() {
               <Link
                 key={item.name}
                 href={item.href}
+                onClick={onClose}
                 className={cn(
                   "flex items-center gap-3 px-4 py-2.5 text-sm font-medium rounded-lg transition-colors",
                   isActive

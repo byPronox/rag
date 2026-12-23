@@ -25,6 +25,7 @@ export function AdminHeader({ title = "RAG Intelligence Admin", onMenuClick }: A
           variant="ghost"
           size="icon"
           className="md:hidden"
+          aria-label="Open menu"
           onClick={onMenuClick}
         >
           <Menu className="h-5 w-5" />

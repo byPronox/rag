@@ -1,5 +1,7 @@
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
+    ARRAY,
+    JSON,
     BigInteger,
     Boolean,
     Column,
@@ -59,7 +61,7 @@ class UserCompany(Base):
     platform_company_id = Column(String(100), nullable=False)
     company_name = Column(String(255), nullable=False)
     selected_embedding_model = Column(String(100), ForeignKey("ai_models.id", ondelete="SET DEFAULT"), default="paraphrase-multilingual-MiniLM-L12-v2")
-    selected_llm_model = Column(String(100), ForeignKey("ai_models.id", ondelete="SET DEFAULT"), default="llama3-8b-8192")
+    selected_llm_model = Column(String(100), ForeignKey("ai_models.id", ondelete="SET DEFAULT"), default="openai/gpt-oss-20b")
     welcome_message = Column(Text, default="Hello! How can I help you today?")
     system_prompt = Column(Text, default="You are an expert sales assistant...")
     theme_color = Column(String(50), default="#8b5cf6")
@@ -74,6 +76,7 @@ class ProductEmbedding(Base):
 
     variant_id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    template_id = Column(Integer)
     sku = Column(String(100))
     display_name = Column(Text)
     description = Column(Text)
@@ -92,6 +95,13 @@ class ProductEmbedding(Base):
     accessories = Column(Text)
     alternatives = Column(Text)
     embedding = Column(Vector(384))
+    content_hash = Column(String(64))
+    embedding_model = Column(String(100))
+    search_keywords = Column(ARRAY(Text).with_variant(JSON(none_as_null=True), "sqlite"))
+    keywords_source_hash = Column(String(64))
+    keywords_attempts = Column(Integer, nullable=False, default=0, server_default="0")
+    keywords_updated_at = Column(DateTime(timezone=True))
+    search_text = Column(Text)
 
 
 class ProductSyncVersion(Base):
@@ -135,8 +145,8 @@ class GlobalSetting(Base):
     __tablename__ = "global_settings"
 
     id = Column(Integer, primary_key=True, index=True, default=1)
-    default_llm_model = Column(String(50), default="llama3-8b-8192")
-    default_embedding_model = Column(String(50), default="paraphrase-multilingual-MiniLM-L12-v2")
+    default_llm_model = Column(String(100), default="openai/gpt-oss-20b")
+    default_embedding_model = Column(String(100), default="paraphrase-multilingual-MiniLM-L12-v2")
     default_welcome_message = Column(Text, default="Hello! How can I help you today?")
     default_system_prompt = Column(Text, default="You are an expert sales assistant...")
     supreme_system_prompt = Column(Text, default="You are an expert sales assistant. CRITICAL RULES: 1. ONLY use the AVAILABLE CATALOG. 2. NEVER guess prices or stock. 3. If the product is not in context, apologize and decline.")

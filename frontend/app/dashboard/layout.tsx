@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation"
 import { useAuth } from "@/lib/auth-context"
 import { UserSidebar } from "@/components/user/user-sidebar"
 import { UserHeader } from "@/components/user/user-header"
-import { CompanyProvider } from "@/lib/company-context"
+import { CompanyGate } from "@/components/user/company-gate"
+import { Toaster } from "@/components/ui/sonner"
 import { Skeleton } from "@/components/ui/skeleton"
 
 export default function UserLayout({
@@ -63,31 +64,23 @@ export default function UserLayout({
   }
 
   return (
-    // Envolvemos todo en el CompanyProvider para el estado global
-    <CompanyProvider>
-      <div className="min-h-screen bg-background">
-        {/* Sidebar */}
-        <UserSidebar />
+    <div className="min-h-screen bg-background">
+      <UserSidebar isOpen={isMobileMenuOpen} onClose={() => setIsMobileMenuOpen(false)} />
 
-        {/* Mobile sidebar overlay */}
-        {isMobileMenuOpen && (
-          <div 
-            className="fixed inset-0 bg-black/50 z-40 md:hidden"
-            onClick={() => setIsMobileMenuOpen(false)}
-          />
-        )}
+      {isMobileMenuOpen && (
+        <div
+          className="fixed inset-0 bg-black/50 z-40 md:hidden"
+          onClick={() => setIsMobileMenuOpen(false)}
+        />
+      )}
 
-        {/* Main content */}
-        <div className="md:pl-64 flex flex-col min-h-screen">
-          <UserHeader 
-            title="Overview"
-            onMenuClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} 
-          />
-          <main className="flex-1 p-6">
-            {children}
-          </main>
-        </div>
+      <div className="md:pl-64 flex flex-col min-h-screen">
+        <UserHeader onMenuClick={() => setIsMobileMenuOpen(true)} />
+        <main className="flex-1 p-4 sm:p-6">
+          <CompanyGate>{children}</CompanyGate>
+        </main>
       </div>
-    </CompanyProvider>
+      <Toaster position="top-right" theme="light" richColors closeButton />
+    </div>
   )
 }

@@ -39,3 +39,12 @@ export function formatRelativeTime(value: string): string {
   }
   return "just now"
 }
+
+export function formatPrice(value: number | null, currency: string | null): string {
+  if (value === null) return "—"
+  try {
+    return value.toLocaleString(LOCALE, { style: "currency", currency: currency || "USD" })
+  } catch {
+    return `${value.toFixed(2)} ${currency}`
+  }
+}

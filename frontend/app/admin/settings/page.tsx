@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { Spinner } from "@/components/ui/spinner"
+import { Switch } from "@/components/ui/switch"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   Select,
@@ -18,7 +18,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Settings, Key, Save, RefreshCw, ShieldAlert, Store } from "lucide-react"
 import { PlatformsCard } from "@/components/admin/platforms-card"
-import { getAdminSettings, updateAdminSettings, getModels, AIModel } from "@/lib/api"
+import { getAdminSettings, updateAdminSettings, getModels, type AIModel, type GlobalSettings } from "@/lib/api"
 
 export default function SettingsPage() {
   const [isSaving, setIsSaving] = useState(false)
@@ -26,42 +26,39 @@ export default function SettingsPage() {
   const [message, setMessage] = useState({ type: "", text: "" })
 
   const [activeLlmModels, setActiveLlmModels] = useState<AIModel[]>([])
-  const [activeEmbeddingModels, setActiveEmbeddingModels] = useState<AIModel[]>([])
+  const [saved, setSaved] = useState<GlobalSettings | null>(null)
 
   const [config, setConfig] = useState({
     default_llm_model: "",
-    default_embedding_model: "",
     default_welcome_message: "",
     default_system_prompt: "",
-    supreme_system_prompt: "", 
+    supreme_system_prompt: "",
     groq_api_key: "",
     maintenance_mode: false,
   })
+
+  const showSettings = (settings: GlobalSettings) => {
+    setSaved(settings)
+    setConfig({
+      default_llm_model: settings.default_llm_model ?? "",
+      default_welcome_message: settings.default_welcome_message ?? "",
+      default_system_prompt: settings.default_system_prompt ?? "",
+      supreme_system_prompt: settings.supreme_system_prompt ?? "",
+      groq_api_key: "",
+      maintenance_mode: settings.maintenance_mode,
+    })
+  }
 
   useEffect(() => {
     const fetchData = async () => {
       try {
         const [settingsData, modelsData] = await Promise.all([
           getAdminSettings(),
-          getModels(true) // Recuerda pasar 'true' para que el admin vea todos
+          getModels(true),
         ])
 
-        if (modelsData) {
-          setActiveLlmModels(modelsData.filter(m => m.is_active && m.type === "llm"))
-          setActiveEmbeddingModels(modelsData.filter(m => m.is_active && m.type === "embedding"))
-        }
-
-        if (settingsData) {
-          setConfig({
-            default_llm_model: settingsData.default_llm_model || "",
-            default_embedding_model: settingsData.default_embedding_model || "",
-            default_welcome_message: settingsData.default_welcome_message || "",
-            default_system_prompt: settingsData.default_system_prompt || "",
-            supreme_system_prompt: settingsData.supreme_system_prompt || "",
-            groq_api_key: settingsData.groq_api_key || "",
-            maintenance_mode: settingsData.maintenance_mode || false,
-          })
-        }
+        setActiveLlmModels(modelsData.filter((m) => m.is_active && m.type === "llm"))
+        showSettings(settingsData)
       } catch (error) {
         setMessage({ type: "error", text: "Failed to load the settings. Check your connection." })
       } finally {
@@ -75,17 +72,17 @@ export default function SettingsPage() {
     setIsSaving(true)
     setMessage({ type: "", text: "" })
     try {
-      await updateAdminSettings(config)
+      showSettings(await updateAdminSettings(config))
       setMessage({ type: "success", text: "Global settings saved successfully!" })
       setTimeout(() => setMessage({ type: "", text: "" }), 3000)
     } catch (error) {
-      setMessage({ type: "error", text: "Failed to save the settings." })
+      setMessage({ type: "error", text: error instanceof Error ? error.message : "Failed to save the settings." })
     } finally {
       setIsSaving(false)
     }
   }
 
-  if (isLoading || !config) {
+  if (isLoading) {
     return (
       <div className="space-y-6 animate-in fade-in duration-500 max-w-3xl mx-auto">
         <div className="space-y-2">
@@ -108,7 +105,7 @@ export default function SettingsPage() {
             Configure default settings and global security rules.
           </p>
         </div>
-        <Button onClick={handleSave} disabled={isSaving} className="gap-2">
+        <Button onClick={handleSave} disabled={isSaving || !saved} className="gap-2">
           {isSaving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
           Save Changes
         </Button>
@@ -131,14 +128,13 @@ export default function SettingsPage() {
           <Card>
             <CardHeader>
               <CardTitle>Default AI Models</CardTitle>
-              <CardDescription>These models will be assigned to new users by default.</CardDescription>
+              <CardDescription>New companies start with this language model when their store syncs for the first time.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
-              {/* ... Selectores de modelos (LLM y Embedding) que ya tenías ... */}
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label>Default LLM Model</Label>
-                  <Select value={config.default_llm_model} onValueChange={(val) => setConfig({...config, default_llm_model: val})}>
+                  <Select value={config.default_llm_model} onValueChange={(val) => val && setConfig({...config, default_llm_model: val})}>
                     <SelectTrigger><SelectValue placeholder="Select Model" /></SelectTrigger>
                     <SelectContent>
                       {activeLlmModels.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}
@@ -146,19 +142,16 @@ export default function SettingsPage() {
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label>Default Embedding Model</Label>
-                  <Select value={config.default_embedding_model} onValueChange={(val) => setConfig({...config, default_embedding_model: val})}>
-                    <SelectTrigger><SelectValue placeholder="Select Model" /></SelectTrigger>
-                    <SelectContent>
-                      {activeEmbeddingModels.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
+                  <Label htmlFor="embedding-model">Embedding Model</Label>
+                  <Input id="embedding-model" value={saved?.default_embedding_model ?? "—"} readOnly disabled />
+                  <p className="text-xs text-muted-foreground">
+                    Read only: changing it requires indexing every catalog again.
+                  </p>
                 </div>
               </div>
             </CardContent>
           </Card>
 
-          {/* NUEVA SECCIÓN: REGLAS DE SEGURIDAD (SUPREME PROMPT) */}
           <Card className="border-red-200 shadow-sm">
             <CardHeader className="bg-red-50/50 rounded-t-xl border-b border-red-100">
               <CardTitle className="text-red-700 flex items-center gap-2">
@@ -182,17 +175,32 @@ export default function SettingsPage() {
           <Card>
             <CardHeader>
               <CardTitle>Tenant Default Prompts</CardTitle>
-              <CardDescription>Set the base personality and greeting for new tenants (They CAN edit this later).</CardDescription>
+              <CardDescription>Greeting and personality of new companies. Tenants can edit them later.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
               <div className="space-y-2">
                 <Label>Default Welcome Message</Label>
-                <Textarea rows={2} value={config.default_welcome_message} onChange={(e) => setConfig({...config, default_welcome_message: e.target.value})} />
+                <Textarea rows={2} maxLength={500} value={config.default_welcome_message} onChange={(e) => setConfig({...config, default_welcome_message: e.target.value})} />
               </div>
               <div className="space-y-2">
                 <Label>Default System Prompt (Personality)</Label>
                 <Textarea rows={4} value={config.default_system_prompt} onChange={(e) => setConfig({...config, default_system_prompt: e.target.value})} />
               </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="flex items-center justify-between gap-6">
+              <div>
+                <Label htmlFor="maintenance" className="text-base">Maintenance Mode</Label>
+                <p className="text-sm text-muted-foreground mt-1">
+                  Pauses the chatbot and the search of every store. The panel and the catalog sync keep working.
+                </p>
+              </div>
+              <Switch
+                id="maintenance"
+                checked={config.maintenance_mode}
+                onCheckedChange={(maintenance_mode) => setConfig({ ...config, maintenance_mode })}
+              />
             </CardContent>
           </Card>
         </TabsContent>
@@ -211,12 +219,13 @@ export default function SettingsPage() {
                 <Input 
                   id="groq-key" 
                   type="password" 
-                  placeholder="gsk_..." 
+                  autoComplete="off"
+                  placeholder={saved?.groq_api_key_hint ? `Saved key ending in ${saved.groq_api_key_hint}` : "gsk_..."}
                   value={config.groq_api_key}
                   onChange={(e) => setConfig({...config, groq_api_key: e.target.value})}
                 />
                 <p className="text-xs text-muted-foreground mt-1">
-                  This key will be used to generate inferences for all tenants.
+                  Used by the assistant of every tenant. Leave it empty to keep the saved key.
                 </p>
               </div>
             </CardContent>

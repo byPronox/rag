@@ -1,23 +1,28 @@
-from datetime import datetime
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Response
-from sqlalchemy import func
+from fastapi import APIRouter, Depends, HTTPException, Response
 
-from api.deps import CurrentUser, DbSession, OwnedCompany, OwnedConfig
-from database.accounts import change_password, rotate_api_key
-from models.schema import AIModel, ChatHistory, ProductEmbedding, SearchHistory, UserCompany
+from api.deps import CompanyScope, CurrentUser, DbSession, OwnedCompany, OwnedConfig
+from api.params import PageParam, RangeParam, SearchParam, UtcOffsetParam
+from database import analytics, catalog, logs
+from database.accounts import change_password, is_llm_available, rotate_api_key
+from models.schema import AIModel, UserCompany
 from schemas.pydantic_models import (
+    AIModelResponse,
     ApiKeyResponse,
+    CatalogPage,
+    ChatMessageLog,
+    ChatSessionLog,
     CompanyConfigResponse,
     CompanyConfigUpdate,
+    CompanyMetricsResponse,
     CompanyResponse,
+    LogPage,
     PasswordUpdate,
+    SearchLog,
 )
 from security.jwt_handler import verify_password
 from security.session_cookie import clear_session_cookie, set_session_cookie
-
-RECENT_ACTIVITY_LIMIT = 5
-PREVIEW_CHARS = 40
 
 router = APIRouter()
 
@@ -27,11 +32,22 @@ def get_user_companies(current_user: CurrentUser, db: DbSession):
     companies = db.query(UserCompany).filter(
         UserCompany.user_id == current_user.id,
         UserCompany.is_active.is_(True),
-    ).all()
+    ).order_by(UserCompany.company_name).all()
     return [
         {"platform": company.platform, "company_id": company.platform_company_id, "name": company.company_name}
         for company in companies
     ]
+
+
+def _config_response(company: UserCompany) -> dict:
+    return {
+        "company_id": company.platform_company_id,
+        "selected_llm_model": company.selected_llm_model,
+        "welcome_message": company.welcome_message,
+        "system_prompt": company.system_prompt,
+        "theme_color": company.theme_color,
+        "chat_icon": company.chat_icon,
+    }
 
 
 @router.get(
@@ -40,148 +56,104 @@ def get_user_companies(current_user: CurrentUser, db: DbSession):
     summary="Consultar la configuración del asistente de una compañía",
 )
 def get_user_config(company: OwnedCompany):
-    return {
-        "id": company.id,
-        "company_id": company.platform_company_id,
-        "selected_embedding_model": company.selected_embedding_model,
-        "selected_llm_model": company.selected_llm_model,
-        "welcome_message": company.welcome_message,
-        "system_prompt": company.system_prompt,
-        "theme_color": company.theme_color,
-        "chat_icon": company.chat_icon,
-        "is_active": company.is_active,
-    }
+    return _config_response(company)
 
 
-@router.put("/config/{company_id}", summary="Actualizar la configuración del asistente de una compañía")
+@router.put(
+    "/config/{company_id}",
+    response_model=CompanyConfigResponse,
+    summary="Actualizar la configuración del asistente de una compañía",
+)
 def update_user_config(data: CompanyConfigUpdate, company: OwnedCompany, db: DbSession):
-    for field, value in data.model_dump(exclude_none=True).items():
+    changes = data.model_dump(exclude_none=True)
+    model_id = changes.get("selected_llm_model", company.selected_llm_model)
+    if model_id != company.selected_llm_model and not is_llm_available(db, model_id):
+        raise HTTPException(status_code=400, detail="The selected language model is not available.")
+    for field, value in changes.items():
         setattr(company, field, value)
     db.commit()
-    return {"message": "Configuration updated successfully."}
+    return _config_response(company)
 
 
-@router.get("/models", summary="Listar los modelos de IA habilitados")
+@router.get(
+    "/models", response_model=list[AIModelResponse], summary="Listar los modelos de lenguaje habilitados")
 def get_user_active_models(_: CurrentUser, db: DbSession):
-    return db.query(AIModel).filter(AIModel.is_active.is_(True)).all()
+    return db.query(AIModel).filter(
+        AIModel.is_active.is_(True), AIModel.type == "llm").order_by(AIModel.name).all()
 
 
-@router.get("/products/{company_id}", summary="Listar el catálogo vectorizado de una compañía")
-def get_user_products(company_id: str, current_user: CurrentUser, db: DbSession):
-    products = db.query(ProductEmbedding).filter(
-        ProductEmbedding.user_id == current_user.id,
-        ProductEmbedding.company_id == company_id,
-    ).all()
-    return [
-        {
-            "variant_id": product.variant_id,
-            "sku": product.sku,
-            "name": product.display_name,
-            "description": product.description,
-            "price_excluded": product.price_excluded,
-            "price_included": product.price_included,
-            "stock": product.stock,
-            "category": product.category,
-            "website_url": product.website_url,
-            "image_128_url": product.image_128_url,
-            "image_512_url": product.image_512_url,
-            "company_id": product.company_id,
-        }
-        for product in products
-    ]
+@router.get(
+    "/products/{company_id}",
+    response_model=CatalogPage,
+    summary="Consultar el catálogo vectorizado de una compañía",
+)
+def get_user_products(
+    scope: CompanyScope, db: DbSession, search: SearchParam, page: PageParam, in_stock: bool | None = None,
+):
+    return catalog.catalog_products(db, scope, page, search, in_stock)
 
 
-def _preview(message: str) -> str:
-    return f"{message[:PREVIEW_CHARS]}..." if len(message) > PREVIEW_CHARS else message
-
-
-def _recent_activity(chats: list[ChatHistory], searches: list[SearchHistory]) -> list[dict]:
-    entries = [
-        ("Chat", f"User asked: '{_preview(chat.message)}'", "Resolved", chat.created_at)
-        for chat in chats
-    ] + [
-        ("Search", f"Term: '{_preview(search.query_text)}'", "Completed", search.created_at)
-        for search in searches
-    ]
-    entries.sort(key=lambda entry: entry[3] or datetime.min, reverse=True)
-    return [
-        {
-            "type": kind,
-            "detail": detail,
-            "time": created_at.isoformat() if created_at else None,
-            "status": status,
-        }
-        for kind, detail, status, created_at in entries[:RECENT_ACTIVITY_LIMIT]
-    ]
-
-
-@router.get("/dashboard-metrics/{company_id}", summary="Consultar las métricas de uso de una compañía")
-def get_dashboard_metrics(company_id: str, current_user: CurrentUser, db: DbSession):
-    product_scope = (ProductEmbedding.user_id == current_user.id, ProductEmbedding.company_id == company_id)
-    chat_scope = (ChatHistory.user_id == current_user.id, ChatHistory.company_id == company_id)
-    question_scope = (*chat_scope, ChatHistory.role == "user")
-    search_scope = (SearchHistory.user_id == current_user.id, SearchHistory.company_id == company_id)
-
-    total_products = db.query(func.count(ProductEmbedding.variant_id)).filter(*product_scope).scalar() or 0
-    total_chats = db.query(func.count(ChatHistory.id)).filter(*question_scope).scalar() or 0
-    total_searches = db.query(func.count(SearchHistory.id)).filter(*search_scope).scalar() or 0
-    tokens_used = db.query(func.sum(ChatHistory.tokens_used)).filter(*chat_scope).scalar() or 0
-
-    recent_chats = db.query(ChatHistory).filter(*question_scope).order_by(
-        ChatHistory.created_at.desc()).limit(RECENT_ACTIVITY_LIMIT).all()
-    recent_searches = db.query(SearchHistory).filter(*search_scope).order_by(
-        SearchHistory.created_at.desc()).limit(RECENT_ACTIVITY_LIMIT).all()
-
+@router.get(
+    "/dashboard-metrics/{company_id}",
+    response_model=CompanyMetricsResponse,
+    summary="Consultar las métricas de uso de una compañía en un período",
+)
+def get_dashboard_metrics(
+    scope: CompanyScope, db: DbSession, time_range: RangeParam = "7d", utc_offset: UtcOffsetParam = 0,
+):
     return {
-        "total_products": total_products,
-        "total_chats": total_chats,
-        "total_searches": total_searches,
-        "tokens_used": tokens_used,
-        "recent_activity": _recent_activity(recent_chats, recent_searches),
+        **analytics.usage_report(db, time_range, utc_offset, scope),
+        "catalog": catalog.catalog_summary(db, scope),
+        "recent_activity": analytics.company_activity(db, scope),
     }
 
 
-@router.get("/history/chat/{company_id}", summary="Consultar el historial de conversaciones de una compañía")
-def get_chat_history(company_id: str, current_user: CurrentUser, db: DbSession):
-    chats = db.query(ChatHistory).filter(
-        ChatHistory.user_id == current_user.id,
-        ChatHistory.company_id == company_id,
-    ).order_by(ChatHistory.created_at.asc()).all()
-    return [
-        {
-            "id": chat.id,
-            "session_id": chat.session_id,
-            "role": chat.role,
-            "message": chat.message,
-            "tokens_used": chat.tokens_used,
-            "latency_ms": chat.latency_ms,
-            "created_at": chat.created_at,
-        }
-        for chat in chats
-    ]
+def _get_history_filters(
+    db: DbSession,
+    scope: CompanyScope,
+    search: SearchParam,
+    time_range: RangeParam = "30d",
+    utc_offset: UtcOffsetParam = 0,
+) -> logs.LogFilters:
+    return logs.LogFilters(analytics.build_period(db, time_range, utc_offset, scope), scope, search)
 
 
-@router.get("/history/search/{company_id}", summary="Consultar el historial de búsquedas de una compañía")
-def get_search_history(company_id: str, current_user: CurrentUser, db: DbSession):
-    searches = db.query(SearchHistory).filter(
-        SearchHistory.user_id == current_user.id,
-        SearchHistory.company_id == company_id,
-    ).order_by(SearchHistory.created_at.desc()).all()
-    return [
-        {
-            "id": search.id,
-            "session_id": search.session_id,
-            "query_text": search.query_text,
-            "created_at": search.created_at,
-        }
-        for search in searches
-    ]
+HistoryFilters = Annotated[logs.LogFilters, Depends(_get_history_filters)]
+
+
+@router.get(
+    "/history/chat/{company_id}",
+    response_model=LogPage[ChatSessionLog],
+    summary="Listar las conversaciones de una compañía",
+)
+def get_chat_history(db: DbSession, filters: HistoryFilters, page: PageParam):
+    return logs.chat_sessions(db, filters, page)
+
+
+@router.get(
+    "/history/messages/{company_id}",
+    response_model=LogPage[ChatMessageLog],
+    summary="Consultar los mensajes de las conversaciones de una compañía",
+)
+def get_message_history(db: DbSession, filters: HistoryFilters, page: PageParam, session_id: str | None = None):
+    return logs.chat_messages(db, filters, page, session_id)
+
+
+@router.get(
+    "/history/search/{company_id}",
+    response_model=LogPage[SearchLog],
+    summary="Listar las búsquedas de una compañía",
+)
+def get_search_history(db: DbSession, filters: HistoryFilters, page: PageParam, has_results: bool | None = None):
+    return logs.searches(db, filters, page, has_results)
 
 
 @router.put("/settings/password", summary="Cambiar la contraseña propia")
 def update_user_password(data: PasswordUpdate, response: Response, current_user: CurrentUser, db: DbSession):
     if not verify_password(data.current_password, current_user.hashed_password):
         raise HTTPException(status_code=400, detail="Current password is incorrect.")
+    if data.new_password == data.current_password:
+        raise HTTPException(status_code=400, detail="The new password must be different from the current one.")
     change_password(db, current_user, data.new_password)
     set_session_cookie(response, current_user)
     return {"message": "Password updated successfully."}

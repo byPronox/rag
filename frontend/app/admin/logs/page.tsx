@@ -1,10 +1,12 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Calendar, Clock, Download, MessageSquare, Search } from "lucide-react"
+import { Clock, Download, MessageSquare, Search } from "lucide-react"
 import { ChatSessionDialog } from "@/components/admin/chat-session-dialog"
-import { LOG_PAGE_SIZE, LogTable } from "@/components/admin/log-table"
-import { StatCard } from "@/components/admin/stat-card"
+import { LogTable } from "@/components/panel/log-table"
+import { PeriodSelect } from "@/components/panel/period-select"
+import { ResultsBadge } from "@/components/panel/results-badge"
+import { StatCard } from "@/components/panel/stat-card"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -20,49 +22,18 @@ import {
   type AdminUser,
   type ChatSessionLog,
   type LogFilters,
-  type LogPage,
   type SearchLog,
   type TimeRange,
 } from "@/lib/api"
 import { formatDateTime, formatDuration, formatNumber, formatRelativeTime } from "@/lib/format"
 import { downloadChatLogs, downloadSearchLogs } from "@/lib/logs-report"
 import { RANGE_LABELS } from "@/lib/metrics-report"
+import { useDebounced, useLogs } from "@/lib/use-logs"
 
-const SEARCH_DELAY_MS = 400
 const ALL = "all"
 
 const CHAT_COLUMNS = ["User", "Last question", "Messages", "Tokens", "Last activity", "Action"]
 const SEARCH_COLUMNS = ["User", "Query", "Results", "Similarity", "Response", "Date"]
-
-function useLogs<T>(
-  fetchLogs: (filters: LogFilters, page: number, pageSize: number) => Promise<LogPage<T>>,
-  filters: LogFilters,
-) {
-  const filterKey = JSON.stringify(filters)
-  const [position, setPosition] = useState({ filterKey, page: 1 })
-  const [data, setData] = useState<LogPage<T> | null>(null)
-  const [error, setError] = useState("")
-  const [isLoading, setIsLoading] = useState(true)
-  const page = position.filterKey === filterKey ? position.page : 1
-
-  useEffect(() => {
-    let isCurrent = true
-    setIsLoading(true)
-    fetchLogs(JSON.parse(filterKey), page, LOG_PAGE_SIZE)
-      .then((result) => {
-        if (!isCurrent) return
-        setData(result)
-        setError("")
-      })
-      .catch((err: Error) => isCurrent && setError(err.message))
-      .finally(() => isCurrent && setIsLoading(false))
-    return () => {
-      isCurrent = false
-    }
-  }, [fetchLogs, filterKey, page])
-
-  return { data, error, isLoading, page, setPage: (next: number) => setPosition({ filterKey, page: next }) }
-}
 
 function UserCell({ email, company }: { email: string; company: string | null }) {
   return (
@@ -70,16 +41,6 @@ function UserCell({ email, company }: { email: string; company: string | null })
       <div className="text-foreground">{email}</div>
       {company && <div className="text-xs text-muted-foreground">{company}</div>}
     </td>
-  )
-}
-
-function ResultsBadge({ results }: { results: number | null }) {
-  if (results === null) return <span className="text-muted-foreground">—</span>
-  if (results > 0) return <>{formatNumber(results)}</>
-  return (
-    <span className="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium whitespace-nowrap bg-red-100 text-red-700">
-      No results
-    </span>
   )
 }
 
@@ -97,7 +58,7 @@ export default function LogsPage() {
   const [range, setRange] = useState<TimeRange>("7d")
   const [outcome, setOutcome] = useState(ALL)
   const [searchText, setSearchText] = useState("")
-  const [search, setSearch] = useState("")
+  const search = useDebounced(searchText.trim())
   const [isExporting, setIsExporting] = useState(false)
   const [exportError, setExportError] = useState("")
 
@@ -105,15 +66,10 @@ export default function LogsPage() {
     getUsers().then(setUsers).catch(() => setUsers([]))
   }, [])
 
-  useEffect(() => {
-    const timer = setTimeout(() => setSearch(searchText.trim()), SEARCH_DELAY_MS)
-    return () => clearTimeout(timer)
-  }, [searchText])
-
   const filters: LogFilters = { range, search, user_id: userId === ALL ? undefined : Number(userId) }
   const searchFilters: LogFilters = { ...filters, has_results: outcome === ALL ? undefined : outcome === "found" }
-  const chats = useLogs<ChatSessionLog>(getChatLogs, filters)
-  const searches = useLogs<SearchLog>(getSearchLogs, searchFilters)
+  const chats = useLogs(getChatLogs, filters)
+  const searches = useLogs(getSearchLogs, searchFilters)
   const latestAt = latestActivity(chats.data?.latest_at, searches.data?.latest_at)
   const error = exportError || chats.error || searches.error
   const active = tab === "chat" ? chats : searches
@@ -201,17 +157,7 @@ export default function LogsPage() {
               ))}
             </SelectContent>
           </Select>
-          <Select value={range} onValueChange={(value) => setRange(value as TimeRange)}>
-            <SelectTrigger className="w-full md:w-44" aria-label="Period">
-              <Calendar className="h-4 w-4 mr-2" />
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {Object.entries(RANGE_LABELS).map(([value, label]) => (
-                <SelectItem key={value} value={value}>{label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <PeriodSelect value={range} onChange={setRange} className="w-full md:w-44" />
         </CardContent>
       </Card>
 

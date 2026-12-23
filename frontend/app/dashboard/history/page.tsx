@@ -1,359 +1,255 @@
 "use client"
 
-import { useState, useEffect, useMemo } from "react"
-import { useCompany } from "@/lib/company-context"
-import { getChatHistory, getSearchHistory, ChatMessage, SearchQuery } from "@/lib/api"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Input } from "@/components/ui/input"
+import { useCallback, useState } from "react"
+import { ArrowLeft, Download, MessageSquare, Search } from "lucide-react"
+import { toast } from "sonner"
+import { Conversation } from "@/components/panel/conversation"
+import { LogTable, Pager } from "@/components/panel/log-table"
+import { Notice } from "@/components/panel/notice"
+import { PeriodSelect } from "@/components/panel/period-select"
+import { ResultsBadge } from "@/components/panel/results-badge"
 import { Button } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
-import { ScrollArea } from "@/components/ui/scroll-area"
-import { Download, Search, MessageSquare, Clock, User, Bot, History, Calendar } from "lucide-react"
-import { format, parseISO } from "date-fns"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import {
+  getAllCompanyMessages,
+  getAllCompanySearches,
+  getCompanyChats,
+  getCompanySearches,
+  type ChatSessionLog,
+  type LogFilters,
+  type TimeRange,
+} from "@/lib/api"
+import { useActiveCompany } from "@/lib/company-context"
+import { formatDateTime, formatDuration, formatNumber, formatRelativeTime } from "@/lib/format"
+import { downloadChatLogs, downloadSearchLogs } from "@/lib/logs-report"
+import { useDebounced, useLogs } from "@/lib/use-logs"
 
-export default function HistoryPage() {
-  const { activeCompany, isLoadingCompanies } = useCompany()
-  
-  const [activeTab, setActiveTab] = useState("chat")
-  
-  // Data States
-  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([])
-  const [searchHistory, setSearchHistory] = useState<SearchQuery[]>([])
-  const [isLoading, setIsLoading] = useState(false)
-  
-  // Chat View States
-  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null)
-  const [chatSearchQuery, setChatSearchQuery] = useState("")
-  const [searchSearchQuery, setSearchSearchQuery] = useState("")
+const ALL = "all"
+const SEARCH_COLUMNS = ["Query", "Results", "Similarity", "Response", "Date"]
 
-  useEffect(() => {
-    async function fetchHistory() {
-      if (activeCompany) {
-        setIsLoading(true)
-        try {
-          const [chats, searches] = await Promise.all([
-            getChatHistory(activeCompany.company_id),
-            getSearchHistory(activeCompany.company_id)
-          ])
-          setChatHistory(chats)
-          setSearchHistory(searches)
-          
-          // Auto-select first session if chats exist
-          if (chats.length > 0) {
-            setSelectedSessionId(chats[chats.length - 1].session_id)
-          }
-        } catch (error) {
-          console.error("Error fetching history:", error)
-        } finally {
-          setIsLoading(false)
-        }
-      } else {
-        setChatHistory([])
-        setSearchHistory([])
-        setSelectedSessionId(null)
-      }
-    }
+function SessionButton({ session, isSelected, onSelect }: {
+  session: ChatSessionLog
+  isSelected: boolean
+  onSelect: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-current={isSelected}
+      className={`w-full text-left px-4 py-3 border-l-2 transition-colors ${isSelected ? "border-primary bg-primary/10" : "border-transparent hover:bg-muted/50"}`}
+    >
+      <p className="text-sm font-medium text-foreground truncate">{session.last_question || "No questions"}</p>
+      <p className="mt-1 flex justify-between gap-2 text-xs text-muted-foreground">
+        <span>{formatNumber(session.messages)} messages</span>
+        <span title={formatDateTime(session.last_at)}>{formatRelativeTime(session.last_at)}</span>
+      </p>
+    </button>
+  )
+}
 
-    fetchHistory()
-  }, [activeCompany])
+function SessionConversation({ companyId, session, onBack }: {
+  companyId: string
+  session: ChatSessionLog
+  onBack: () => void
+}) {
+  const fetchMessages = useCallback(
+    () => getAllCompanyMessages(companyId, { range: "all", session_id: session.session_id }),
+    [companyId, session.session_id],
+  )
 
-  // Process Chat History into Sessions
-  const chatSessions = useMemo(() => {
-    const sessions = new Map<string, { lastMessageAt: string, messageCount: number, preview: string }>()
-    
-    chatHistory.forEach(msg => {
-      if (!sessions.has(msg.session_id)) {
-         sessions.set(msg.session_id, { 
-             lastMessageAt: msg.created_at, 
-             messageCount: 1,
-             preview: msg.message 
-         })
-      } else {
-         const current = sessions.get(msg.session_id)!
-         current.messageCount += 1;
-         // update last message time if this is newer
-         if (new Date(msg.created_at) > new Date(current.lastMessageAt)) {
-             current.lastMessageAt = msg.created_at
-             current.preview = msg.message
-         }
-      }
-    })
-
-    const sortedSessions = Array.from(sessions.entries())
-      .map(([id, data]) => ({ id, ...data }))
-      .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime())
-
-    // Apply Filter
-    if (chatSearchQuery.trim()) {
-        return sortedSessions.filter(s => s.id.toLowerCase().includes(chatSearchQuery.toLowerCase()) || s.preview.toLowerCase().includes(chatSearchQuery.toLowerCase()))
-    }
-    return sortedSessions;
-  }, [chatHistory, chatSearchQuery])
-
-  // Get messages for active session
-  const activeSessionMessages = useMemo(() => {
-    if (!selectedSessionId) return []
-    return chatHistory
-      .filter(m => m.session_id === selectedSessionId)
-      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
-  }, [chatHistory, selectedSessionId])
-
-  // Filter Search History
-  const filteredSearchHistory = useMemo(() => {
-    if (!searchSearchQuery.trim()) return searchHistory
-    return searchHistory.filter(s => s.query_text.toLowerCase().includes(searchSearchQuery.toLowerCase()) || (s.session_id && s.session_id.toLowerCase().includes(searchSearchQuery.toLowerCase())))
-  }, [searchHistory, searchSearchQuery])
-
-
-  // CSV Export Logic
-  const handleExport = () => {
-    let csvContent = "data:text/csv;charset=utf-8,"
-    
-    if (activeTab === "chat") {
-      csvContent += "ID,Session_ID,Role,Message,Tokens_Used,Latency_ms,Created_At\n"
-      chatHistory.forEach(row => {
-        const cleanMsg = row.message.replace(/"/g, '""').replace(/\n/g, ' ')
-        csvContent += `${row.id},${row.session_id},${row.role},"${cleanMsg}",${row.tokens_used || 0},${row.latency_ms || 0},${row.created_at}\n`
-      })
-    } else {
-      csvContent += "ID,Session_ID,Query_Text,Created_At\n"
-      searchHistory.forEach(row => {
-        const cleanQuery = row.query_text.replace(/"/g, '""').replace(/\n/g, ' ')
-        csvContent += `${row.id},${row.session_id || 'N/A'},"${cleanQuery}",${row.created_at}\n`
-      })
-    }
-
-    const encodedUri = encodeURI(csvContent)
-    const link = document.createElement("a")
-    link.setAttribute("href", encodedUri)
-    link.setAttribute("download", `${activeCompany?.name}_${activeTab}_history.csv`)
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-  }
-
-  // Render format time safely
-  const formatTimeSafe = (dateString: string) => {
-      try {
-          return format(parseISO(dateString), "MMM d, h:mm a")
-      } catch (e) {
-          return dateString
-      }
-  }
-
-
-  if (isLoadingCompanies || isLoading) {
-    return (
-      <div className="space-y-6 animate-in fade-in duration-500 max-w-7xl mx-auto">
-        <div className="space-y-2">
-           <Skeleton className="h-8 w-48" />
-           <Skeleton className="h-4 w-72" />
-        </div>
-        <Skeleton className="h-10 w-64 mb-6" />
-        <div className="grid gap-6 md:grid-cols-[1fr_300px]">
-           <Skeleton className="h-[600px] w-full" />
-           <Skeleton className="h-[600px] w-full" />
-        </div>
-      </div>
-    )
-  }
-
-  if (!activeCompany) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center space-y-4">
-        <div className="w-16 h-16 bg-muted rounded-full flex items-center justify-center">
-          <History className="w-8 h-8 text-muted-foreground" />
-        </div>
-        <div>
-          <h2 className="text-xl font-semibold text-foreground">No Company Selected</h2>
-          <p className="text-muted-foreground mt-1 max-w-sm">
-            Please select a company from the sidebar to view its historical logs.
+  return (
+    <>
+      <div className="flex items-center gap-3 px-4 sm:px-6 py-3 border-b border-border">
+        <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Back to conversations" onClick={onBack}>
+          <ArrowLeft className="h-4 w-4" />
+        </Button>
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold text-foreground">Conversation · {formatDateTime(session.last_at)}</h2>
+          <p className="text-xs text-muted-foreground truncate" title={session.session_id}>
+            {formatNumber(session.tokens)} tokens · {session.session_id}
           </p>
         </div>
       </div>
-    )
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6" tabIndex={0} aria-label="Messages">
+        <Conversation fetchMessages={fetchMessages} />
+      </div>
+    </>
+  )
+}
+
+export default function HistoryPage() {
+  const company = useActiveCompany()
+  const companyId = company.company_id
+  const [tab, setTab] = useState("chat")
+  const [range, setRange] = useState<TimeRange>("30d")
+  const [outcome, setOutcome] = useState(ALL)
+  const [searchText, setSearchText] = useState("")
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [isExporting, setIsExporting] = useState(false)
+  const search = useDebounced(searchText.trim())
+
+  const filters: LogFilters = { range, search }
+  const searchFilters: LogFilters = { ...filters, has_results: outcome === ALL ? undefined : outcome === "found" }
+  const chats = useLogs(
+    useCallback((f: LogFilters, page: number, size: number) => getCompanyChats(companyId, f, page, size), [companyId]),
+    filters,
+  )
+  const searches = useLogs(
+    useCallback((f: LogFilters, page: number, size: number) => getCompanySearches(companyId, f, page, size), [companyId]),
+    searchFilters,
+  )
+  const active = tab === "chat" ? chats : searches
+  const chosen = chats.data?.items.find((session) => session.session_id === selectedId)
+  const session = chosen ?? chats.data?.items[0]
+
+  const handleExport = async () => {
+    setIsExporting(true)
+    try {
+      if (tab === "chat") {
+        downloadChatLogs(await getAllCompanyMessages(companyId, filters))
+      } else {
+        downloadSearchLogs(await getAllCompanySearches(companyId, searchFilters))
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to export the history.")
+    } finally {
+      setIsExporting(false)
+    }
   }
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6 animate-in fade-in duration-500 h-[calc(100vh-100px)] flex flex-col">
-      {/* Header */}
+    <div className="max-w-7xl mx-auto space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Usage History</h1>
-          <p className="text-muted-foreground mt-1">
-            Review detailed logs and interactions for <span className="font-semibold text-foreground">{activeCompany.name}</span>
-          </p>
+          <h1 className="text-2xl font-semibold text-foreground">Usage History</h1>
+          <p className="text-muted-foreground mt-1">What shoppers ask and search in {company.name}.</p>
         </div>
-        <Button onClick={handleExport} variant="outline" className="gap-2 bg-card">
+        <Button
+          variant="outline"
+          className="gap-2"
+          disabled={isExporting || active.isLoading || !active.data?.total}
+          onClick={handleExport}
+        >
           <Download className="h-4 w-4" />
-          Export to CSV
+          {isExporting ? "Exporting..." : tab === "chat" ? "Export Chats" : "Export Searches"}
         </Button>
       </div>
 
-      <Tabs defaultValue="chat" value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col h-full overflow-hidden">
-        <TabsList className="grid w-full max-w-md grid-cols-2 mb-4">
-          <TabsTrigger value="chat" className="gap-2"><MessageSquare className="w-4 h-4" /> Chatbot History</TabsTrigger>
-          <TabsTrigger value="search" className="gap-2"><Search className="w-4 h-4" /> Semantic Searches</TabsTrigger>
-        </TabsList>
+      {active.error && <Notice>{active.error}</Notice>}
 
-        <TabsContent value="chat" className="flex-1 flex flex-col h-full mt-0 border border-border rounded-xl overflow-hidden bg-card shadow-sm">
-          <div className="flex flex-col md:flex-row h-full overflow-hidden">
-            {/* Left Pane: Sessions List */}
-            <div className="w-full md:w-80 lg:w-96 border-b md:border-b-0 md:border-r border-border flex flex-col bg-muted/20 overflow-hidden">
-               <div className="p-4 border-b border-border bg-card shrink-0">
-                 <div className="relative">
-                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                   <Input 
-                     placeholder="Search sessions..." 
-                     className="pl-9 bg-background"
-                     value={chatSearchQuery}
-                     onChange={(e) => setChatSearchQuery(e.target.value)}
-                   />
-                 </div>
-               </div>
-               <ScrollArea className="flex-1">
-                 <div className="divide-y divide-border">
-                   {chatSessions.length === 0 ? (
-                      <div className="p-8 text-center text-sm text-muted-foreground">
-                        No chat sessions found.
-                      </div>
-                   ) : chatSessions.map((session) => (
-                     <button
-                       key={session.id}
-                       onClick={() => setSelectedSessionId(session.id)}
-                       className={`w-full text-left p-4 hover:bg-muted transition-colors flex flex-col gap-1 ${selectedSessionId === session.id ? 'bg-primary/10 hover:bg-primary/10 border-l-2 border-primary' : ''}`}
-                     >
-                       <div className="flex justify-between items-start w-full">
-                         <span className="font-semibold text-sm truncate pr-2">Session: {session.id.substring(0,8)}...</span>
-                         <span className="text-[10px] text-muted-foreground whitespace-nowrap">{formatTimeSafe(session.lastMessageAt)}</span>
-                       </div>
-                       <p className="text-xs text-muted-foreground line-clamp-1">{session.preview}</p>
-                       <span className="text-[10px] font-medium bg-background px-1.5 py-0.5 rounded w-fit mt-1 border border-border">
-                         {session.messageCount} messages
-                       </span>
-                     </button>
-                   ))}
-                 </div>
-               </ScrollArea>
-            </div>
-
-            {/* Right Pane: WhatsApp Style Chat Viewer */}
-            <div className="flex-1 flex flex-col bg-background relative overflow-hidden">
-               {selectedSessionId ? (
-                 <>
-                   <div className="h-14 border-b border-border bg-card flex items-center px-6 sticky top-0 z-10 shadow-sm shrink-0">
-                      <div className="flex items-center gap-3">
-                         <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center">
-                           <User className="w-4 h-4 text-primary" />
-                         </div>
-                         <div>
-                            <h3 className="font-medium text-sm">Session Details</h3>
-                            <p className="text-xs text-muted-foreground font-mono">{selectedSessionId}</p>
-                         </div>
-                      </div>
-                   </div>
-                   
-                   <ScrollArea className="flex-1">
-                     <div className="p-6 space-y-6 max-w-3xl mx-auto pb-8">
-                       {activeSessionMessages.map((msg, i) => {
-                         const isUser = msg.role === 'user'
-                         return (
-                           <div key={i} className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
-                             <div className={`flex gap-3 max-w-[80%] ${isUser ? 'flex-row-reverse' : 'flex-row'}`}>
-                               <div className={`w-8 h-8 rounded-full shrink-0 flex items-center justify-center ${isUser ? 'bg-primary/20' : 'bg-muted border border-border'}`}>
-                                 {isUser ? <User className="w-4 h-4 text-primary" /> : <Bot className="w-4 h-4 text-muted-foreground" />}
-                               </div>
-                               <div className="flex flex-col gap-1">
-                                  <div className={`p-3 rounded-2xl text-sm shadow-sm ${
-                                      isUser 
-                                        ? 'bg-primary text-primary-foreground rounded-tr-none' 
-                                        : 'bg-card border border-border rounded-tl-none text-card-foreground'
-                                    }`}
-                                  >
-                                    <p className="whitespace-pre-wrap">{msg.message}</p>
-                                  </div>
-                                  <div className={`flex items-center gap-2 text-[10px] text-muted-foreground px-1 ${isUser ? 'justify-end' : 'justify-start'}`}>
-                                    <span>{formatTimeSafe(msg.created_at)}</span>
-                                    {!isUser && (
-                                       <>
-                                         <span>•</span>
-                                         <span>{msg.tokens_used} tokens</span>
-                                         <span>•</span>
-                                         <span>{msg.latency_ms}ms</span>
-                                       </>
-                                    )}
-                                  </div>
-                               </div>
-                             </div>
-                           </div>
-                         )
-                       })}
-                     </div>
-                   </ScrollArea>
-                 </>
-               ) : (
-                 <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground p-8 text-center">
-                    <MessageSquare className="w-12 h-12 mb-4 opacity-20" />
-                    <p className="font-medium">Select a session</p>
-                    <p className="text-sm">Choose a conversation from the sidebar to view the full thread.</p>
-                 </div>
-               )}
-            </div>
+      <Tabs value={tab} onValueChange={setTab} className="space-y-4">
+        <div className="flex flex-col lg:flex-row gap-3">
+          <TabsList>
+            <TabsTrigger value="chat" className="gap-2">
+              <MessageSquare className="h-4 w-4" />
+              Conversations{chats.data && ` (${formatNumber(chats.data.total)})`}
+            </TabsTrigger>
+            <TabsTrigger value="search" className="gap-2">
+              <Search className="h-4 w-4" />
+              Searches{searches.data && ` (${formatNumber(searches.data.total)})`}
+            </TabsTrigger>
+          </TabsList>
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input
+              placeholder={tab === "chat" ? "Search in questions and answers..." : "Search in queries..."}
+              aria-label="Search in history"
+              className="pl-9"
+              maxLength={200}
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+            />
           </div>
+          {tab === "search" && (
+            <Select value={outcome} onValueChange={setOutcome}>
+              <SelectTrigger className="w-full lg:w-44" aria-label="Search results">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>All searches</SelectItem>
+                <SelectItem value="found">With results</SelectItem>
+                <SelectItem value="missing">Without results</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
+          <PeriodSelect value={range} onChange={setRange} className="w-full lg:w-44" />
+        </div>
+
+        {!active.data && active.isLoading && <Skeleton className="h-96 w-full" />}
+
+        <TabsContent value="chat">
+          {chats.data && (!session ? (
+            <Card>
+              <CardContent className="py-10 text-center text-sm text-muted-foreground">
+                No conversations match these filters.
+              </CardContent>
+            </Card>
+          ) : (
+            <Card
+              className={`p-0 gap-0 overflow-hidden lg:flex-row h-[calc(100dvh-19rem)] min-h-[28rem] transition-opacity ${chats.isLoading ? "opacity-50" : ""}`}
+            >
+              <div className={`${chosen ? "hidden lg:flex" : "flex"} min-h-0 flex-1 lg:flex-none lg:w-96 flex-col lg:border-r border-border`}>
+                <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-border" aria-label="Conversations">
+                  {chats.data.items.map((item) => (
+                    <SessionButton
+                      key={item.session_id}
+                      session={item}
+                      isSelected={item.session_id === session.session_id}
+                      onSelect={() => setSelectedId(item.session_id)}
+                    />
+                  ))}
+                </div>
+                <Pager
+                  total={chats.data.total}
+                  page={chats.page}
+                  onPageChange={(page) => {
+                    setSelectedId(null)
+                    chats.setPage(page)
+                  }}
+                  className="p-3 border-t border-border"
+                />
+              </div>
+              <div className={`${chosen ? "flex" : "hidden lg:flex"} min-h-0 min-w-0 flex-1 flex-col`}>
+                <SessionConversation
+                  key={session.session_id}
+                  companyId={companyId}
+                  session={session}
+                  onBack={() => setSelectedId(null)}
+                />
+              </div>
+            </Card>
+          ))}
         </TabsContent>
 
-        <TabsContent value="search" className="flex-1 h-full mt-0 flex flex-col">
-           <Card className="flex-1 flex flex-col overflow-hidden border-border shadow-sm">
-             <div className="p-4 border-b border-border flex items-center justify-between bg-card">
-                <div className="relative w-full max-w-sm">
-                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                   <Input 
-                     placeholder="Filter semantic searches..." 
-                     className="pl-9 bg-background"
-                     value={searchSearchQuery}
-                     onChange={(e) => setSearchSearchQuery(e.target.value)}
-                   />
-                 </div>
-             </div>
-             <div className="flex-1 overflow-auto bg-card">
-                <table className="w-full text-sm text-left">
-                  <thead className="text-xs text-muted-foreground uppercase bg-muted/50 sticky top-0 z-10 shadow-sm border-b border-border">
-                    <tr>
-                      <th className="px-6 py-4 font-medium">Session / Guest ID</th>
-                      <th className="px-6 py-4 font-medium">Semantic Query</th>
-                      <th className="px-6 py-4 font-medium">Date & Time</th>
+        <TabsContent value="search">
+          {searches.data && (
+            <Card className={`pt-0 overflow-hidden transition-opacity ${searches.isLoading ? "opacity-50" : ""}`}>
+              <CardContent className="p-0">
+                <LogTable
+                  columns={SEARCH_COLUMNS}
+                  total={searches.data.total}
+                  page={searches.page}
+                  emptyText="No searches match these filters."
+                  onPageChange={searches.setPage}
+                >
+                  {searches.data.items.map((log) => (
+                    <tr key={log.id} className="hover:bg-muted/50 transition-colors">
+                      <td className="max-w-md truncate font-medium" title={log.query ?? undefined}>{log.query || "—"}</td>
+                      <td className="tabular-nums"><ResultsBadge results={log.results} /></td>
+                      <td className="tabular-nums">{log.similarity === null ? "—" : `${log.similarity}%`}</td>
+                      <td className="tabular-nums whitespace-nowrap">{formatDuration(log.latency_ms)}</td>
+                      <td className="text-muted-foreground whitespace-nowrap">{formatDateTime(log.created_at)}</td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {filteredSearchHistory.length === 0 ? (
-                      <tr>
-                        <td colSpan={3} className="px-6 py-12 text-center text-muted-foreground">
-                           No search history found matching your criteria.
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredSearchHistory.map((search) => (
-                        <tr key={search.id} className="hover:bg-muted/50 transition-colors">
-                          <td className="px-6 py-4 font-mono text-xs text-muted-foreground">
-                            {search.session_id || 'Anonymous'}
-                          </td>
-                          <td className="px-6 py-4 font-medium text-foreground">
-                            {search.query_text}
-                          </td>
-                          <td className="px-6 py-4 text-muted-foreground whitespace-nowrap">
-                            <div className="flex items-center gap-2">
-                               <Clock className="w-3.5 h-3.5" />
-                               {formatTimeSafe(search.created_at)}
-                            </div>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-             </div>
-           </Card>
+                  ))}
+                </LogTable>
+              </CardContent>
+            </Card>
+          )}
         </TabsContent>
       </Tabs>
     </div>

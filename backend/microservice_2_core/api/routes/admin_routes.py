@@ -1,14 +1,24 @@
+import logging
 from typing import Annotated
 
 import requests
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session, selectinload
 
 from api.deps import CurrentAdmin, DbSession, get_current_admin
+from api.params import PageParam, RangeParam, SearchParam, UtcOffsetParam
 from api.routes.auth_routes import register_user
 from config.settings import settings
 from database import analytics, logs
-from database.accounts import change_password, find_platform, find_user_config, rotate_api_key, set_account_active
+from database.accounts import (
+    change_password,
+    find_platform,
+    find_user_config,
+    is_llm_available,
+    rotate_api_key,
+    set_account_active,
+)
+from database.queries import Scope
 from models.schema import AIModel, GlobalSetting, Platform, User
 from schemas.pydantic_models import (
     AdminUserResponse,
@@ -17,6 +27,7 @@ from schemas.pydantic_models import (
     ApiKeyResponse,
     ChatMessageLog,
     ChatSessionLog,
+    GlobalSettingsResponse,
     GlobalSettingsUpdate,
     LogPage,
     PasswordReset,
@@ -25,19 +36,16 @@ from schemas.pydantic_models import (
     SearchLog,
     SystemMetricsResponse,
     SystemOverviewResponse,
-    TimeRange,
     UserCreate,
 )
 from security.session_cookie import set_session_cookie
 
 GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models"
-EXCLUDED_MODEL_KEYWORDS = ("whisper", "tool")
-MAX_LOG_PAGE_SIZE = 2000
-BUCKET_NAMES = {analytics.HOUR: "hour", analytics.DAY: "day", analytics.WEEK: "week"}
+EXCLUDED_MODEL_KEYWORDS = (
+    "whisper", "tool", "orpheus", "tts", "guard", "safeguard", "compound", "allam", "embed")
+KEY_HINT_CHARS = 4
 
-RangeParam = Annotated[TimeRange, Query(alias="range")]
-UtcOffsetParam = Annotated[int, Query(ge=-840, le=840, description="Minutos respecto a UTC")]
-
+logger = logging.getLogger("core.admin")
 router = APIRouter(dependencies=[Depends(get_current_admin)])
 
 
@@ -45,20 +53,37 @@ def _get_settings(db: Session) -> GlobalSetting | None:
     return db.query(GlobalSetting).filter(GlobalSetting.id == 1).first()
 
 
-@router.get("/settings", summary="Consultar la configuración global")
+def _settings_response(global_settings: GlobalSetting) -> dict:
+    key = global_settings.groq_api_key
+    return {
+        "default_llm_model": global_settings.default_llm_model,
+        "default_embedding_model": global_settings.default_embedding_model,
+        "default_welcome_message": global_settings.default_welcome_message,
+        "default_system_prompt": global_settings.default_system_prompt,
+        "supreme_system_prompt": global_settings.supreme_system_prompt,
+        "groq_api_key_hint": key[-KEY_HINT_CHARS:] if key else None,
+        "maintenance_mode": bool(global_settings.maintenance_mode),
+        "updated_at": global_settings.updated_at,
+    }
+
+
+@router.get("/settings", response_model=GlobalSettingsResponse, summary="Consultar la configuración global")
 def get_global_settings(db: DbSession):
-    return _get_settings(db)
+    return _settings_response(_get_settings(db))
 
 
-@router.put("/settings", summary="Actualizar la configuración global")
+@router.put("/settings", response_model=GlobalSettingsResponse, summary="Actualizar la configuración global")
 def update_global_settings(data: GlobalSettingsUpdate, db: DbSession):
     global_settings = _get_settings(db)
+    if data.default_llm_model != global_settings.default_llm_model and not is_llm_available(
+            db, data.default_llm_model):
+        raise HTTPException(status_code=400, detail="The selected language model is not available.")
     for field, value in data.model_dump(exclude={"groq_api_key"}).items():
         setattr(global_settings, field, value)
     if data.groq_api_key:
         global_settings.groq_api_key = data.groq_api_key
     db.commit()
-    return {"message": "Global settings updated successfully."}
+    return _settings_response(global_settings)
 
 
 def _get_user(db: Session, user_id: int) -> User:
@@ -184,6 +209,8 @@ def update_model_status(model_id: str, data: AIModelUpdate, db: DbSession):
     model = db.query(AIModel).filter(AIModel.id == model_id).first()
     if not model:
         raise HTTPException(status_code=404, detail="Model not found.")
+    if not data.is_active and model.id == _get_settings(db).default_llm_model:
+        raise HTTPException(status_code=400, detail="The default language model cannot be disabled.")
     model.is_active = data.is_active
     db.commit()
     db.refresh(model)
@@ -197,10 +224,13 @@ def _fetch_groq_models(api_key: str) -> list[dict]:
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
             timeout=settings.GROQ_TIMEOUT_SECONDS,
         )
+        if response.status_code == 401:
+            raise HTTPException(status_code=502, detail="Groq rejected the API key. Update it in Global Settings.")
         response.raise_for_status()
         return response.json().get("data", [])
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Could not connect to Groq: {exc}") from exc
+    except (requests.RequestException, ValueError) as exc:
+        logger.warning("No se pudo consultar los modelos de Groq: %s", exc)
+        raise HTTPException(status_code=502, detail="Could not connect to Groq. Please try again later.") from exc
 
 
 @router.post("/models/sync", summary="Registrar los modelos disponibles en Groq")
@@ -232,21 +262,10 @@ def sync_models_with_groq(db: DbSession):
 
 
 @router.get("/metrics", response_model=SystemMetricsResponse, summary="Consultar el uso del sistema en un período")
-def get_system_metrics(
-    db: DbSession,
-    time_range: RangeParam = "7d",
-    utc_offset: UtcOffsetParam = 0,
-):
-    period = analytics.build_period(db, time_range, utc_offset)
+def get_system_metrics(db: DbSession, time_range: RangeParam = "7d", utc_offset: UtcOffsetParam = 0):
     return {
-        "range": time_range,
-        "bucket": BUCKET_NAMES[period.bucket],
-        "totals": analytics.usage_totals(db, period),
-        "previous_totals": None if time_range == "all" else analytics.usage_totals(db, period.previous()),
-        "timeline": analytics.usage_timeline(db, period),
-        "top_queries": analytics.top_queries(db, period),
-        "queries_without_results": analytics.top_queries(db, period, only_without_results=True),
-        "tenant_activity": analytics.tenant_activity(db, period),
+        **analytics.usage_report(db, time_range, utc_offset),
+        "tenant_activity": analytics.tenant_activity(db, analytics.build_period(db, time_range, utc_offset)),
     }
 
 
@@ -257,28 +276,20 @@ def get_system_overview(db: DbSession):
 
 def _get_log_filters(
     db: DbSession,
+    search: SearchParam,
     time_range: RangeParam = "7d",
     utc_offset: UtcOffsetParam = 0,
     user_id: int | None = None,
-    search: Annotated[str | None, Query(max_length=200)] = None,
 ) -> logs.LogFilters:
-    return logs.LogFilters(analytics.build_period(db, time_range, utc_offset), user_id, search and search.strip())
-
-
-def _get_log_page(
-    page: Annotated[int, Query(ge=1)] = 1,
-    page_size: Annotated[int, Query(ge=1, le=MAX_LOG_PAGE_SIZE)] = 20,
-) -> logs.Page:
-    return logs.Page(page, page_size)
+    return logs.LogFilters(analytics.build_period(db, time_range, utc_offset), Scope(user_id), search)
 
 
 LogFiltersParam = Annotated[logs.LogFilters, Depends(_get_log_filters)]
-LogPageParam = Annotated[logs.Page, Depends(_get_log_page)]
 
 
 @router.get(
     "/logs/chats", response_model=LogPage[ChatSessionLog], summary="Listar las conversaciones de todos los tenants")
-def get_chat_logs(db: DbSession, filters: LogFiltersParam, page: LogPageParam):
+def get_chat_logs(db: DbSession, filters: LogFiltersParam, page: PageParam):
     return logs.chat_sessions(db, filters, page)
 
 
@@ -287,10 +298,10 @@ def get_chat_logs(db: DbSession, filters: LogFiltersParam, page: LogPageParam):
     response_model=LogPage[ChatMessageLog],
     summary="Consultar los mensajes completos de las conversaciones",
 )
-def get_message_logs(db: DbSession, filters: LogFiltersParam, page: LogPageParam, session_id: str | None = None):
+def get_message_logs(db: DbSession, filters: LogFiltersParam, page: PageParam, session_id: str | None = None):
     return logs.chat_messages(db, filters, page, session_id)
 
 
 @router.get("/logs/searches", response_model=LogPage[SearchLog], summary="Listar las búsquedas de todos los tenants")
-def get_search_logs(db: DbSession, filters: LogFiltersParam, page: LogPageParam, has_results: bool | None = None):
+def get_search_logs(db: DbSession, filters: LogFiltersParam, page: PageParam, has_results: bool | None = None):
     return logs.searches(db, filters, page, has_results)

@@ -40,8 +40,8 @@ export const USER_ENDPOINTS = {
   models: `${CORE_API_URL}/api/v1/user/models`,
   products: `${CORE_API_URL}/api/v1/user/products`,
   dashboardMetrics: `${CORE_API_URL}/api/v1/user/dashboard-metrics`,
-  metrics: `${CORE_API_URL}/api/v1/user/metrics`,
   chatHistory: `${CORE_API_URL}/api/v1/user/history/chat`,
+  messageHistory: `${CORE_API_URL}/api/v1/user/history/messages`,
   searchHistory: `${CORE_API_URL}/api/v1/user/history/search`,
   settings: {
     password: `${CORE_API_URL}/api/v1/user/settings/password`,
@@ -258,7 +258,7 @@ export interface TenantActivity {
   tokens: number
 }
 
-export interface SystemMetrics {
+export interface UsageReport {
   range: TimeRange
   bucket: "hour" | "day" | "week"
   totals: UsageTotals
@@ -266,6 +266,9 @@ export interface SystemMetrics {
   timeline: TimelinePoint[]
   top_queries: QueryStats[]
   queries_without_results: QueryStats[]
+}
+
+export interface SystemMetrics extends UsageReport {
   tenant_activity: TenantActivity[]
 }
 
@@ -345,46 +348,58 @@ export interface LogFilters {
   has_results?: boolean
 }
 
-const LOG_EXPORT_PAGE_SIZE = 2000
+const EXPORT_PAGE_SIZE = 2000
 
-function getLogs<T>(log: string, filters: LogFilters, page: number, pageSize: number): Promise<LogPage<T>> {
-  const params = new URLSearchParams({
-    utc_offset: String(getUtcOffset()),
-    page: String(page),
-    page_size: String(pageSize),
-  })
-  for (const [name, value] of Object.entries(filters)) {
-    if (value !== undefined && value !== "") params.set(name, String(value))
+function withParams(url: string, params: object): string {
+  const query = new URLSearchParams()
+  for (const [name, value] of Object.entries(params)) {
+    if (value !== undefined && value !== "") query.set(name, String(value))
   }
-  return apiGet<LogPage<T>>(`${ADMIN_ENDPOINTS.logs}/${log}?${params}`)
+  return `${url}?${query}`
 }
 
-async function getAllLogs<T>(log: string, filters: LogFilters): Promise<T[]> {
+function getLogs<T>(url: string, filters: LogFilters, page: number, pageSize: number): Promise<LogPage<T>> {
+  return apiGet<LogPage<T>>(withParams(url, { ...filters, utc_offset: getUtcOffset(), page, page_size: pageSize }))
+}
+
+async function getAllLogs<T>(url: string, filters: LogFilters): Promise<T[]> {
   const items: T[] = []
   for (let page = 1; ; page++) {
-    const result = await getLogs<T>(log, filters, page, LOG_EXPORT_PAGE_SIZE)
+    const result = await getLogs<T>(url, filters, page, EXPORT_PAGE_SIZE)
     items.push(...result.items)
-    if (result.items.length < LOG_EXPORT_PAGE_SIZE) return items
+    if (result.items.length < EXPORT_PAGE_SIZE) return items
   }
 }
 
 export const getChatLogs = (filters: LogFilters, page: number, pageSize: number) =>
-  getLogs<ChatSessionLog>("chats", filters, page, pageSize)
+  getLogs<ChatSessionLog>(`${ADMIN_ENDPOINTS.logs}/chats`, filters, page, pageSize)
 
 export const getSearchLogs = (filters: LogFilters, page: number, pageSize: number) =>
-  getLogs<SearchLog>("searches", filters, page, pageSize)
+  getLogs<SearchLog>(`${ADMIN_ENDPOINTS.logs}/searches`, filters, page, pageSize)
 
-export const getAllMessageLogs = (filters: LogFilters) => getAllLogs<ChatMessageLog>("messages", filters)
+export const getAllMessageLogs = (filters: LogFilters) =>
+  getAllLogs<ChatMessageLog>(`${ADMIN_ENDPOINTS.logs}/messages`, filters)
 
-export const getAllSearchLogs = (filters: LogFilters) => getAllLogs<SearchLog>("searches", filters)
+export const getAllSearchLogs = (filters: LogFilters) =>
+  getAllLogs<SearchLog>(`${ADMIN_ENDPOINTS.logs}/searches`, filters)
 
 // ==========================================
 // ADMIN SETTINGS (Configuraciones Globales)
 // ==========================================
 
 export interface GlobalSettings {
+  default_llm_model: string | null
+  default_embedding_model: string | null
+  default_welcome_message: string | null
+  default_system_prompt: string | null
+  supreme_system_prompt: string | null
+  groq_api_key_hint: string | null
+  maintenance_mode: boolean
+  updated_at: string | null
+}
+
+export interface GlobalSettingsUpdate {
   default_llm_model: string
-  default_embedding_model: string
   default_welcome_message: string
   default_system_prompt: string
   supreme_system_prompt: string
@@ -396,8 +411,8 @@ export async function getAdminSettings(): Promise<GlobalSettings> {
   return apiGet<GlobalSettings>(ADMIN_ENDPOINTS.settings)
 }
 
-export async function updateAdminSettings(data: Partial<GlobalSettings>): Promise<{ message: string }> {
-  return apiPut<{ message: string }>(ADMIN_ENDPOINTS.settings, data as Record<string, unknown>)
+export async function updateAdminSettings(data: GlobalSettingsUpdate): Promise<GlobalSettings> {
+  return apiPut<GlobalSettings>(ADMIN_ENDPOINTS.settings, { ...data })
 }
 
 export async function regenerateUserApiKey(userId: number): Promise<{ message: string, api_key: string }> {
@@ -413,101 +428,111 @@ export interface Company {
   name: string
 }
 
+export type ChatIcon = "Bot" | "MessageSquare" | "Sparkles" | "Store"
+
 export interface CompanyConfig {
-  id: number
   company_id: string
-  selected_embedding_model: string
+  selected_llm_model: string | null
+  welcome_message: string | null
+  system_prompt: string | null
+  theme_color: string | null
+  chat_icon: string | null
+}
+
+export type CompanyConfigUpdate = Partial<{
   selected_llm_model: string
   welcome_message: string
   system_prompt: string
   theme_color: string
-  chat_icon: string
-  is_active: boolean
-}
+  chat_icon: ChatIcon
+}>
 
-// NUEVO: Obtener la lista de compañías a las que tiene acceso el inquilino
+const forCompany = (url: string, companyId: string) => `${url}/${encodeURIComponent(companyId)}`
+
 export async function getUserCompanies(): Promise<Company[]> {
   return apiGet<Company[]>(USER_ENDPOINTS.companies)
 }
 
-// ACTUALIZADO: Pide la configuración de una compañía específica
 export async function getCompanyConfig(companyId: string): Promise<CompanyConfig> {
-  return apiGet<CompanyConfig>(`${USER_ENDPOINTS.config}/${companyId}`)
+  return apiGet<CompanyConfig>(forCompany(USER_ENDPOINTS.config, companyId))
 }
 
-// ACTUALIZADO: Actualiza la configuración de una compañía específica
-export async function updateCompanyConfig(companyId: string, config: Partial<CompanyConfig>): Promise<{ message: string }> {
-  return apiPut<{ message: string }>(`${USER_ENDPOINTS.config}/${companyId}`, config as Record<string, unknown>)
+export async function updateCompanyConfig(companyId: string, changes: CompanyConfigUpdate): Promise<CompanyConfig> {
+  return apiPut<CompanyConfig>(forCompany(USER_ENDPOINTS.config, companyId), changes)
 }
 
-// NUEVO: Obtener los productos exportados para una compañía
-export interface ProductItem {
-  variant_id: number;
-  sku: string;
-  name: string;
-  description?: string;
-  price_excluded: number;
-  price_included: number;
-  stock: number;
-  category: string;
-  website_url?: string;
-  image_128_url?: string;
-  image_512_url?: string;
-  company_id: string;
+export interface CatalogSummary {
+  products: number
+  indexed: number
+  enriched: number
+  out_of_stock: number
+  last_sync_at: string | null
 }
 
-export async function getCompanyProducts(companyId: string): Promise<ProductItem[]> {
-  return apiGet<ProductItem[]>(`${USER_ENDPOINTS.products}/${companyId}`)
+export interface CatalogProduct {
+  variant_id: number
+  sku: string | null
+  name: string | null
+  description: string | null
+  price: number | null
+  currency: string | null
+  stock: number | null
+  category: string | null
+  website_url: string | null
+  image_128_url: string | null
+  keywords: string[] | null
+  is_indexed: boolean
+  is_shared: boolean
+  synced_at: string | null
 }
 
-export interface ActivityItem {
-  type: string;
-  detail: string;
-  time: string;
-  status: string;
+export interface CatalogPage {
+  total: number
+  summary: CatalogSummary
+  items: CatalogProduct[]
 }
 
-export interface DashboardMetrics {
-  total_products: number;
-  total_chats: number;
-  total_searches: number;
-  tokens_used: number;
-  recent_activity: ActivityItem[];
+export interface CatalogFilters {
+  search?: string
+  in_stock?: boolean
 }
 
-export async function getDashboardMetrics(companyId: string): Promise<DashboardMetrics> {
-  return apiGet<DashboardMetrics>(`${USER_ENDPOINTS.dashboardMetrics}/${companyId}`)
+export async function getCompanyProducts(
+  companyId: string,
+  filters: CatalogFilters,
+  page: number,
+  pageSize: number,
+): Promise<CatalogPage> {
+  return apiGet<CatalogPage>(
+    withParams(forCompany(USER_ENDPOINTS.products, companyId), { ...filters, page, page_size: pageSize }),
+  )
 }
 
-// Historiales (Estos también requerirán filtrar por company_id en el backend más adelante, 
-// pero por ahora mantenemos las interfaces como están para que no se rompan tus tablas)
-export interface ChatMessage {
-  id: number
-  session_id: string
-  role: string
-  message: string
-  tokens_used?: number
-  latency_ms?: number
-  created_at: string
+export interface CompanyMetrics extends UsageReport {
+  catalog: CatalogSummary
+  recent_activity: ActivityEntry[]
 }
 
-export async function getChatHistory(companyId: string): Promise<ChatMessage[]> {
-  return apiGet<ChatMessage[]>(`${USER_ENDPOINTS.chatHistory}/${companyId}`)
+export async function getCompanyMetrics(companyId: string, range: TimeRange): Promise<CompanyMetrics> {
+  return apiGet<CompanyMetrics>(
+    withParams(forCompany(USER_ENDPOINTS.dashboardMetrics, companyId), { range, utc_offset: getUtcOffset() }),
+  )
 }
 
-export interface SearchQuery {
-  id: number
-  session_id?: string
-  query_text: string
-  created_at: string
-}
+export const getCompanyChats = (companyId: string, filters: LogFilters, page: number, pageSize: number) =>
+  getLogs<ChatSessionLog>(forCompany(USER_ENDPOINTS.chatHistory, companyId), filters, page, pageSize)
 
-export async function getSearchHistory(companyId: string): Promise<SearchQuery[]> {
-  return apiGet<SearchQuery[]>(`${USER_ENDPOINTS.searchHistory}/${companyId}`)
-}
+export const getCompanySearches = (companyId: string, filters: LogFilters, page: number, pageSize: number) =>
+  getLogs<SearchLog>(forCompany(USER_ENDPOINTS.searchHistory, companyId), filters, page, pageSize)
+
+export const getAllCompanyMessages = (companyId: string, filters: LogFilters) =>
+  getAllLogs<ChatMessageLog>(forCompany(USER_ENDPOINTS.messageHistory, companyId), filters)
+
+export const getAllCompanySearches = (companyId: string, filters: LogFilters) =>
+  getAllLogs<SearchLog>(forCompany(USER_ENDPOINTS.searchHistory, companyId), filters)
 
 // User Settings
-export async function updateUserPassword(data: any): Promise<{ message: string }> {
+export async function updateUserPassword(data: { current_password: string; new_password: string }): Promise<{ message: string }> {
   return apiPut<{ message: string }>(USER_ENDPOINTS.settings.password, data)
 }
 
@@ -553,10 +578,6 @@ export async function testSemanticSearch(query: string, companyId: string, apiKe
 
   const data = await response.json();
   return data.results;
-}
-
-export async function getUserApiKey(): Promise<{ message: string, api_key: string }> {
-  return apiGet<{ message: string, api_key: string }>(`${CORE_API_URL}/api/v1/api-keys/`);
 }
 
 // ==========================================

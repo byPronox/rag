@@ -1,57 +1,17 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Calendar, Clock, Cpu, Download, MessageSquare, MessagesSquare, Search, SearchCheck } from "lucide-react"
-import { StatCard } from "@/components/admin/stat-card"
-import { ChatActivityChart, SearchVolumeChart } from "@/components/admin/usage-charts"
+import { Clock, Cpu, Download, MessageSquare, MessagesSquare, Search, SearchCheck } from "lucide-react"
+import { PeriodSelect } from "@/components/panel/period-select"
+import { QueryList } from "@/components/panel/query-list"
+import { StatCard } from "@/components/panel/stat-card"
+import { ChatActivityChart, SearchVolumeChart } from "@/components/panel/usage-charts"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
-import { getSystemMetrics, type QueryStats, type SystemMetrics, type TimeRange } from "@/lib/api"
+import { getSystemMetrics, type SystemMetrics, type TimeRange } from "@/lib/api"
 import { formatCompact, formatDuration, formatNumber, formatPercent } from "@/lib/format"
-import { downloadMetricsReport, RANGE_LABELS } from "@/lib/metrics-report"
-
-function QueryList({ title, description, emptyText, queries }: {
-  title: string
-  description: string
-  emptyText: string
-  queries: QueryStats[]
-}) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {queries.length === 0 ? (
-          <div className="text-sm text-center py-6 text-muted-foreground border border-dashed rounded-md">{emptyText}</div>
-        ) : (
-          queries.map((item, index) => (
-            <div key={item.query} className="flex items-center gap-3">
-              <div className="w-8 h-8 shrink-0 rounded bg-muted flex items-center justify-center text-xs font-bold text-muted-foreground">
-                {String(index + 1).padStart(2, "0")}
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="font-medium text-foreground truncate" title={item.query}>{item.query}</p>
-                <p className="text-xs text-muted-foreground">
-                  {formatNumber(item.hits)} {item.hits === 1 ? "search" : "searches"}
-                </p>
-              </div>
-              {item.similarity !== null && (
-                <div className="text-right">
-                  <p className="text-sm font-medium text-foreground">{item.similarity}%</p>
-                  <p className="text-xs text-muted-foreground">avg similarity</p>
-                </div>
-              )}
-            </div>
-          ))
-        )}
-      </CardContent>
-    </Card>
-  )
-}
+import { downloadMetricsReport } from "@/lib/metrics-report"
 
 export default function MetricsPage() {
   const [timeRange, setTimeRange] = useState<TimeRange>("7d")
@@ -86,17 +46,7 @@ export default function MetricsPage() {
           <p className="text-muted-foreground mt-1">Usage of the assistant and the semantic search across all tenants.</p>
         </div>
         <div className="flex items-center gap-3">
-          <Select value={timeRange} onValueChange={(value) => setTimeRange(value as TimeRange)}>
-            <SelectTrigger className="w-44" aria-label="Period">
-              <Calendar className="h-4 w-4 mr-2" />
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {Object.entries(RANGE_LABELS).map(([value, label]) => (
-                <SelectItem key={value} value={value}>{label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <PeriodSelect value={timeRange} onChange={setTimeRange} />
           <Button
             variant="outline"
             className="gap-2"

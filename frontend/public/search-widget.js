@@ -1,236 +1,172 @@
-// ==========================================
-// RAG SAAS - SEMANTIC SEARCH WIDGET
-// ==========================================
+// Barra de búsqueda semántica: se inserta en la tienda dentro de <div id="rag-search-bar-container">
+(async function () {
+    if (window.__RAG_SEARCH_WIDGET_LOADED__) return;
+    window.__RAG_SEARCH_WIDGET_LOADED__ = true;
 
-(async function() {
-    // 1. Leer la configuración base
-    const localConfig = window.RAG_SEARCH_CONFIG || {};
-    
-    if (!localConfig.apiKey || !localConfig.companyId) {
-        console.error("RAG Semantic Search: apiKey o companyId no configurados.");
+    const config = window.RAG_SEARCH_CONFIG || {};
+    const container = document.getElementById('rag-search-bar-container');
+    if (!config.apiKey || !config.companyId || !config.apiUrl) {
+        console.error('RAG Search: apiKey, companyId and apiUrl are required.');
+        return;
+    }
+    if (!container) {
+        console.error('RAG Search: <div id="rag-search-bar-container"> was not found.');
         return;
     }
 
-    // Generar un ID de sesión ÚNICO por carga de página para mantener el historial
+    const apiUrl = config.apiUrl.startsWith('http') ? config.apiUrl : 'https://' + config.apiUrl;
+    const headers = { 'Content-Type': 'application/json', 'x-api-key': config.apiKey };
     const sessionId = 'web_search_' + Date.now();
+    const SEARCH_DELAY_MS = 400;
 
-    // 2. URL y Configuración de Estilo
-    let RAG_API_URL = localConfig.apiUrl; 
-    if (RAG_API_URL && !RAG_API_URL.startsWith('http')) {
-        RAG_API_URL = 'https://' + RAG_API_URL;
+    const lang = (document.documentElement.lang || navigator.language || 'en').toLowerCase();
+    const labels = lang.startsWith('es')
+        ? {
+            placeholder: 'Busca con tus palabras, por ejemplo "audífonos para correr"', results: 'Resultados',
+            loading: 'Buscando...', empty: 'No encontramos productos. Prueba con otras palabras.',
+            error: 'No pudimos buscar en este momento. Intenta de nuevo.', outOfStock: 'Agotado'
+        }
+        : {
+            placeholder: 'Search in your own words, e.g. "headphones for running"', results: 'Results',
+            loading: 'Searching...', empty: 'No products found. Try other words.',
+            error: 'The search is not available right now. Please try again.', outOfStock: 'Out of stock'
+        };
+
+    // El color guardado en el panel manda: así un cambio de marca no obliga a pegar otra vez el código
+    let color = config.color;
+    try {
+        const response = await fetch(`${apiUrl}/api/v1/chat/config?company_id=${encodeURIComponent(config.companyId)}`, { headers });
+        if (response.ok) color = (await response.json()).theme_color || color;
+    } catch (error) {
+        console.warn('RAG Search: using the color of the embed code.', error);
     }
+    if (!/^#[0-9a-fA-F]{6}$/.test(color || '')) color = '#8b5cf6';
 
-    const color = localConfig.color || "#8b5cf6";
+    const icon = (paths) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+    const SEARCH_ICON = icon('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>');
+    const IMAGE_ICON = icon('<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>');
 
-    // 3. Diccionario de Íconos SVG
-    const icons = {
-        Search: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`,
-        Sparkles: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>`,
-        ImagePlace: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>`,
-        ArrowRight: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>`,
-        Spinner: `<svg class="rag-search-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`
-    };
-
-    // 4. Inyectar CSS
     const style = document.createElement('style');
-    style.innerHTML = `
-        .rag-search-wrapper { position: relative; width: 100%; max-width: 600px; font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif; box-sizing: border-box; }
-        .rag-search-wrapper * { box-sizing: border-box; }
-        
-        /* Input Box */
-        .rag-search-box { display: flex; align-items: center; background: #f3f4f6; border-radius: 9999px; padding: 0 16px; height: 44px; border: 1px solid transparent; transition: all 0.2s ease; cursor: text; }
-        .rag-search-box.focused { border-color: ${color}; box-shadow: 0 0 0 3px ${color}20; background: #ffffff; }
-        
-        .rag-search-icon { width: 18px; height: 18px; color: #6b7280; flex-shrink: 0; }
-        .rag-search-spin { animation: rag-spin 1s linear infinite; }
-        @keyframes rag-spin { 100% { transform: rotate(360deg); } }
-        
-        .rag-search-input { border: none; background: transparent; flex: 1; outline: none; font-size: 15px; margin-left: 10px; color: #111827; width: 100%; }
-        .rag-search-input::placeholder { color: #9ca3af; }
-
-        /* Dropdown */
-        .rag-search-dropdown { position: absolute; top: calc(100% + 8px); left: 0; right: 0; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); z-index: 999999; overflow: hidden; display: none; opacity: 0; transform: translateY(-10px); transition: opacity 0.2s, transform 0.2s; }
-        .rag-search-dropdown.open { display: flex; flex-direction: column; opacity: 1; transform: translateY(0); }
-        
-        /* Header del Dropdown */
-        .rag-dropdown-header { padding: 8px 16px; background: #f9fafb; border-bottom: 1px solid #e5e7eb; display: flex; align-items: center; gap: 6px; }
-        .rag-dropdown-header svg { width: 14px; height: 14px; color: ${color}; }
-        .rag-dropdown-header span { font-size: 11px; font-weight: 600; color: #6b7280; text-transform: uppercase; letter-spacing: 0.05em; }
-
-        /* Lista de Resultados */
-        .rag-results-container { max-height: 360px; overflow-y: auto; padding: 8px; }
-        .rag-results-container::-webkit-scrollbar { width: 6px; }
-        .rag-results-container::-webkit-scrollbar-thumb { background-color: #d1d5db; border-radius: 4px; }
-        
-        .rag-result-item { display: flex; gap: 12px; padding: 8px; border-radius: 8px; cursor: pointer; text-decoration: none; color: inherit; transition: background 0.15s; }
-        .rag-result-item:hover { background: #f3f4f6; }
-        .rag-result-item:hover .rag-item-title { color: ${color}; }
-        
-        /* Imagen del producto */
-        .rag-item-img-box { width: 48px; height: 48px; background: #f3f4f6; border-radius: 6px; border: 1px solid #e5e7eb; display: flex; align-items: center; justify-content: center; flex-shrink: 0; overflow: hidden; color: #9ca3af; }
-        .rag-item-img-box img { width: 100%; height: 100%; object-fit: cover; }
-        .rag-item-img-box svg { width: 24px; height: 24px; opacity: 0.5; }
-
-        /* Detalles del producto */
-        .rag-item-details { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
-        .rag-item-title { font-size: 14px; font-weight: 500; color: #111827; margin: 0 0 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color 0.15s; }
-        .rag-item-meta { display: flex; align-items: center; gap: 8px; }
-        .rag-item-price { font-size: 13px; color: #4b5563; font-weight: 500; }
-        .rag-item-cat { font-size: 10px; color: #6b7280; background: #e5e7eb; padding: 2px 6px; border-radius: 4px; text-transform: uppercase; }
-
-        /* Estados Vacíos / Carga */
-        .rag-state-msg { padding: 32px 16px; text-align: center; color: #6b7280; font-size: 14px; }
-        
-        /* Footer */
-        .rag-dropdown-footer { padding: 12px; border-top: 1px solid #e5e7eb; background: #f9fafb; text-align: center; }
-        .rag-dropdown-footer a { font-size: 12px; font-weight: 500; color: ${color}; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; transition: opacity 0.2s; }
-        .rag-dropdown-footer a:hover { opacity: 0.8; text-decoration: underline; }
-        .rag-dropdown-footer svg { width: 14px; height: 14px; }
+    style.textContent = `
+        .rag-search { position: relative; width: 100%; max-width: 600px; font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif; }
+        .rag-search, .rag-search * { box-sizing: border-box; }
+        .rag-search svg { width: 18px; height: 18px; flex-shrink: 0; }
+        .rag-search-box { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 16px; background: #f3f4f6; color: #6b7280; border: 1px solid transparent; border-radius: 9999px; transition: all 0.2s; }
+        .rag-search-box:focus-within { background: #fff; border-color: ${color}; box-shadow: 0 0 0 3px ${color}20; }
+        .rag-search-input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: #111827; font: inherit; font-size: 15px; }
+        .rag-search-input::placeholder { color: #6b7280; }
+        .rag-search-panel { position: absolute; top: calc(100% + 8px); left: 0; right: 0; z-index: 999999; overflow: hidden; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1); }
+        .rag-search-panel[hidden] { display: none; }
+        .rag-search-title { padding: 8px 16px; background: #f9fafb; border-bottom: 1px solid #e5e7eb; color: #6b7280; font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+        .rag-search-list { max-height: 360px; overflow-y: auto; padding: 8px; }
+        .rag-search-item { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 8px; color: inherit; text-decoration: none; }
+        a.rag-search-item:hover, a.rag-search-item:focus-visible { background: #f3f4f6; outline: none; }
+        a.rag-search-item:hover .rag-search-name, a.rag-search-item:focus-visible .rag-search-name { color: ${color}; }
+        .rag-search-image { width: 48px; height: 48px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #f3f4f6; color: #9ca3af; border: 1px solid #e5e7eb; border-radius: 6px; }
+        .rag-search-image img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
+        .rag-search-details { min-width: 0; }
+        .rag-search-name { overflow: hidden; color: #111827; font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+        .rag-search-meta { margin-top: 2px; color: #4b5563; font-size: 13px; }
+        .rag-search-message { padding: 28px 16px; color: #6b7280; font-size: 14px; text-align: center; }
     `;
     document.head.appendChild(style);
 
-    // 5. Encontrar el contenedor destino (definido en el embed code de la web del cliente)
-    const targetContainer = document.getElementById('rag-search-bar-container');
-    if (!targetContainer) {
-        console.error("RAG Semantic Search: No se encontró el div id='rag-search-bar-container' en el DOM.");
-        return;
-    }
+    // Los datos del catálogo siempre entran como texto (textContent), nunca como HTML
+    const element = (tag, className, text) => {
+        const node = document.createElement(tag);
+        node.className = className;
+        if (text) node.textContent = text;
+        return node;
+    };
+    const isWebUrl = (url) => /^https?:\/\//i.test(url || '');
 
-    // 6. Construir Estructura HTML
-    targetContainer.innerHTML = `
-        <div class="rag-search-wrapper" id="rag-search-wrapper">
-            <div class="rag-search-box" id="rag-search-box">
-                <div class="rag-search-icon" id="rag-icon-search">${icons.Search}</div>
-                <div class="rag-search-icon" id="rag-icon-spin" style="display: none;">${icons.Spinner}</div>
-                <input type="text" class="rag-search-input" id="rag-search-input" placeholder="Search semantically (e.g. 'headphones for running')..." autocomplete="off" />
-            </div>
-            
-            <div class="rag-search-dropdown" id="rag-search-dropdown">
-                <div class="rag-dropdown-header">
-                    ${icons.Sparkles}
-                    <span>Semantic Results</span>
-                </div>
-                <div class="rag-results-container" id="rag-results-container">
-                    <!-- Resultados se inyectan aquí -->
-                </div>
-                <div class="rag-dropdown-footer">
-                    <a href="#" id="rag-view-all">View all results ${icons.ArrowRight}</a>
-                </div>
-            </div>
-        </div>
-    `;
+    const root = element('div', 'rag-search');
+    const box = element('label', 'rag-search-box');
+    box.innerHTML = SEARCH_ICON;
+    const input = element('input', 'rag-search-input');
+    input.type = 'search';
+    input.maxLength = 300;
+    input.autocomplete = 'off';
+    input.placeholder = labels.placeholder;
+    input.setAttribute('aria-label', labels.placeholder);
+    box.appendChild(input);
+    const panel = element('div', 'rag-search-panel');
+    panel.hidden = true;
+    const list = element('div', 'rag-search-list');
+    list.setAttribute('aria-live', 'polite');
+    panel.append(element('div', 'rag-search-title', labels.results), list);
+    root.append(box, panel);
+    container.replaceChildren(root);
 
-    // 7. Lógica y Eventos
-    const wrapper = document.getElementById('rag-search-wrapper');
-    const searchBox = document.getElementById('rag-search-box');
-    const input = document.getElementById('rag-search-input');
-    const dropdown = document.getElementById('rag-search-dropdown');
-    const resultsContainer = document.getElementById('rag-results-container');
-    const iconSearch = document.getElementById('rag-icon-search');
-    const iconSpin = document.getElementById('rag-icon-spin');
+    const showMessage = (text) => list.replaceChildren(element('div', 'rag-search-message', text));
 
-    // Manejo de foco (Click dentro y fuera)
-    input.addEventListener('focus', () => {
-        searchBox.classList.add('focused');
-        if (input.value.trim().length > 0) {
-            dropdown.classList.add('open');
-        }
-    });
-
-    document.addEventListener('click', (e) => {
-        if (!wrapper.contains(e.target)) {
-            searchBox.classList.remove('focused');
-            dropdown.classList.remove('open');
-        }
-    });
-
-    // 8. Lógica de Búsqueda (Con Anti-Spam / Debounce)
-    let typingTimer;
-
-    input.addEventListener('input', (e) => {
-        const query = e.target.value.trim();
-        
-        clearTimeout(typingTimer);
-        
-        if (query.length === 0) {
-            dropdown.classList.remove('open');
-            return;
-        }
-
-        // Mostrar UI de "Cargando"
-        dropdown.classList.add('open');
-        iconSearch.style.display = 'none';
-        iconSpin.style.display = 'block';
-        resultsContainer.innerHTML = `<div class="rag-state-msg">Analyzing semantics...</div>`;
-
-        // Esperar 400ms después de que el usuario deje de teclear
-        typingTimer = setTimeout(() => {
-            performSemanticSearch(query);
-        }, 400);
-    });
-
-    // 9. Conexión con el Microservicio 3
-    async function performSemanticSearch(query) {
+    function formatPrice(product) {
+        const price = Number(product.price) || 0;
         try {
-            const response = await fetch(`${RAG_API_URL}/api/v1/search/`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-api-key': localConfig.apiKey
-                },
-                body: JSON.stringify({ 
-                    query: query, 
-                    company_id: localConfig.companyId,
-                    session_id: sessionId
-                })
-            });
-
-            if (!response.ok) throw new Error("Error de red");
-
-            const data = await response.json();
-            renderResults(data.results || []);
-
+            return price.toLocaleString(lang, { style: 'currency', currency: product.currency || 'USD' });
         } catch (error) {
-            console.error("RAG Search Error:", error);
-            resultsContainer.innerHTML = `<div class="rag-state-msg">Error retrieving results. Please try again.</div>`;
-        } finally {
-            iconSpin.style.display = 'none';
-            iconSearch.style.display = 'block';
+            return price.toFixed(2);
         }
     }
 
-    // 10. Renderizado de Resultados en el Dropdown (CORREGIDO)
-    function renderResults(results) {
-        if (results.length === 0) {
-            resultsContainer.innerHTML = `<div class="rag-state-msg">No semantic matches found. Try another phrase.</div>`;
-            return;
+    function createItem(product) {
+        const item = element(isWebUrl(product.url) ? 'a' : 'div', 'rag-search-item');
+        if (isWebUrl(product.url)) item.href = product.url;
+
+        const picture = element('div', 'rag-search-image');
+        picture.innerHTML = IMAGE_ICON;
+        const imageUrl = product.image_128_url || product.image_url;
+        if (isWebUrl(imageUrl)) {
+            const image = document.createElement('img');
+            image.alt = '';
+            image.onload = () => picture.replaceChildren(image);
+            image.src = imageUrl;
         }
 
-        let html = '';
-        results.forEach(item => {
-            const imgHtml = item.image_url 
-                ? `<div style="position:relative; width:100%; height:100%; display:flex; align-items:center; justify-content:center;">
-                       <div style="position:absolute; width:24px; height:24px; opacity:0.5;">${icons.ImagePlace}</div>
-                       <img src="${item.image_url}" alt="${item.name}" style="position:absolute; top:0; left:0; width:100%; height:100%; object-fit:cover; z-index:10; background:white;" onerror="this.style.display='none'" />
-                   </div>` 
-                : icons.ImagePlace;
-
-            html += `
-                <div class="rag-result-item" onclick="console.log('Clicked product ID: ${item.variant_id}')">
-                    <div class="rag-item-img-box">
-                        ${imgHtml}
-                    </div>
-                    <div class="rag-item-details">
-                        <p class="rag-item-title">${item.name}</p>
-                        <div class="rag-item-meta">
-                            <span class="rag-item-price">$${item.price.toFixed(2)}</span>
-                            ${item.category ? `<span class="rag-item-cat">${item.category}</span>` : ''}
-                        </div>
-                    </div>
-                </div>
-            `;
-        });
-
-        resultsContainer.innerHTML = html;
+        const details = element('div', 'rag-search-details');
+        const meta = [formatPrice(product), product.category, product.in_stock === false && labels.outOfStock];
+        details.append(
+            element('div', 'rag-search-name', product.name),
+            element('div', 'rag-search-meta', meta.filter(Boolean).join(' · '))
+        );
+        item.append(picture, details);
+        return item;
     }
+
+    let timer;
+    let request;
+
+    async function search(query) {
+        const current = new AbortController();
+        request = current;
+        try {
+            const response = await fetch(`${apiUrl}/api/v1/search/`, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({ query, company_id: config.companyId, session_id: sessionId }),
+                signal: current.signal
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const { results = [] } = await response.json();
+            if (results.length === 0) showMessage(labels.empty);
+            else list.replaceChildren(...results.map(createItem));
+        } catch (error) {
+            if (error.name === 'AbortError') return;
+            console.error('RAG Search:', error);
+            showMessage(labels.error);
+        }
+    }
+
+    input.addEventListener('input', () => {
+        const query = input.value.trim();
+        clearTimeout(timer);
+        if (request) request.abort();
+        panel.hidden = !query;
+        if (!query) return;
+        showMessage(labels.loading);
+        timer = setTimeout(() => search(query), SEARCH_DELAY_MS);
+    });
+    input.addEventListener('focus', () => { panel.hidden = !input.value.trim(); });
+    root.addEventListener('keydown', (event) => { if (event.key === 'Escape') panel.hidden = true; });
+    document.addEventListener('click', (event) => { if (!root.contains(event.target)) panel.hidden = true; });
 })();

@@ -1,39 +1,24 @@
 from dataclasses import dataclass
 
 from sqlalchemy import case, func, select, tuple_
-from sqlalchemy.orm import Query, Session
+from sqlalchemy.orm import Session
 
 from database.analytics import Period
+from database.queries import EVERYONE, Page, Scope, contains_text
 from models.schema import ChatHistory, SearchHistory, User, UserCompany
-
-ACCENTED = "ÁÉÍÓÚÜÑáéíóúüñ"
-UNACCENTED = "AEIOUUNaeiouun"
-REMOVE_ACCENTS = str.maketrans(ACCENTED, UNACCENTED)
 
 
 @dataclass(frozen=True)
 class LogFilters:
     period: Period
-    user_id: int | None = None
+    scope: Scope = EVERYONE
     search: str | None = None
 
     def conditions(self, table, text_column) -> list:
-        conditions = [*self.period.contains(table.created_at)]
-        if self.user_id is not None:
-            conditions.append(table.user_id == self.user_id)
+        conditions = [*self.period.contains(table.created_at), *self.scope.of(table)]
         if self.search:
-            plain_text = func.translate(text_column, ACCENTED, UNACCENTED)
-            conditions.append(plain_text.icontains(self.search.translate(REMOVE_ACCENTS), autoescape=True))
+            conditions.append(contains_text(text_column, self.search))
         return conditions
-
-
-@dataclass(frozen=True)
-class Page:
-    number: int
-    size: int
-
-    def of(self, query: Query) -> list:
-        return query.limit(self.size).offset((self.number - 1) * self.size).all()
 
 
 def _company_names(db: Session, user_ids: set[int]) -> dict[tuple[int, str], str]:
@@ -41,10 +26,10 @@ def _company_names(db: Session, user_ids: set[int]) -> dict[tuple[int, str], str
     return {(company.user_id, company.platform_company_id): company.company_name for company in companies}
 
 
-def _in_matching_sessions(filters: LogFilters):
+def _in_matching_sessions(filters: LogFilters) -> list:
     matching_sessions = select(ChatHistory.user_id, ChatHistory.session_id).where(
         *filters.conditions(ChatHistory, ChatHistory.message))
-    return tuple_(ChatHistory.user_id, ChatHistory.session_id).in_(matching_sessions)
+    return [tuple_(ChatHistory.user_id, ChatHistory.session_id).in_(matching_sessions), *filters.scope.of(ChatHistory)]
 
 
 def chat_sessions(db: Session, filters: LogFilters, page: Page) -> dict:
@@ -58,7 +43,7 @@ def chat_sessions(db: Session, filters: LogFilters, page: Page) -> dict:
         func.coalesce(func.sum(ChatHistory.tokens_used), 0).label("tokens"),
         func.max(case((ChatHistory.role == "user", ChatHistory.id))).label("last_question_id"),
         last_at,
-    ).join(User, User.id == ChatHistory.user_id).filter(_in_matching_sessions(filters)).group_by(
+    ).join(User, User.id == ChatHistory.user_id).filter(*_in_matching_sessions(filters)).group_by(
         ChatHistory.user_id, ChatHistory.session_id, User.email)
 
     summary = sessions.subquery()
@@ -89,7 +74,7 @@ def chat_sessions(db: Session, filters: LogFilters, page: Page) -> dict:
 
 def chat_messages(db: Session, filters: LogFilters, page: Page, session_id: str | None = None) -> dict:
     messages = db.query(ChatHistory, User.email).join(User, User.id == ChatHistory.user_id).filter(
-        _in_matching_sessions(filters))
+        *_in_matching_sessions(filters))
     if session_id is not None:
         messages = messages.filter(ChatHistory.session_id == session_id)
 

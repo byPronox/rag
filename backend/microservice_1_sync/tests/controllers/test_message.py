@@ -617,6 +617,9 @@ def test_compania_nueva_se_registra(mock_vector, mock_get_db, mock_rabbitmq_chan
     sqls = [c[0][0] for c in mock_cursor.execute.call_args_list]
     assert "SELECT is_active FROM user_companies" in sqls[1]
     assert "INSERT INTO user_companies" in sqls[2]
+    # Regresión: los valores por defecto del panel de administración no llegaban a las compañías nuevas
+    for column in ("default_llm_model", "default_welcome_message", "default_system_prompt"):
+        assert column in sqls[2]
     channel.basic_ack.assert_called_once()
 
 

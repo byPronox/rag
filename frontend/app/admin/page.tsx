@@ -12,7 +12,6 @@ import {
   Key,
   MessageSquare,
   Package,
-  RefreshCw,
   Search,
   SearchCheck,
   Settings,
@@ -20,8 +19,9 @@ import {
   Users,
 } from "lucide-react"
 import { AddUserDialog } from "@/components/admin/add-user-dialog"
-import { StatCard } from "@/components/admin/stat-card"
-import { SearchVolumeChart } from "@/components/admin/usage-charts"
+import { RecentActivity } from "@/components/panel/recent-activity"
+import { StatCard } from "@/components/panel/stat-card"
+import { SearchVolumeChart } from "@/components/panel/usage-charts"
 import { UsersTable } from "@/components/admin/users-table"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -30,21 +30,14 @@ import {
   getSystemMetrics,
   getSystemOverview,
   getUsers,
-  type ActivityEntry,
   type AdminUser,
   type SystemMetrics,
   type SystemOverview,
 } from "@/lib/api"
-import { formatCompact, formatNumber, formatPercent, formatRelativeTime } from "@/lib/format"
+import { formatCompact, formatNumber, formatPercent } from "@/lib/format"
 import { downloadMetricsReport } from "@/lib/metrics-report"
 
 const VISIBLE_USERS = 5
-
-const ACTIVITY_TYPES = {
-  chat: { icon: MessageSquare, describe: (detail: string | null) => `Asked: “${detail ?? ""}”` },
-  search: { icon: Search, describe: (detail: string | null) => `Searched: “${detail ?? ""}”` },
-  sync: { icon: RefreshCw, describe: () => "Catalog synced" },
-}
 
 const QUICK_LINKS = [
   { label: "Configure AI Models", href: "/admin/models", icon: Brain },
@@ -56,33 +49,6 @@ interface DashboardData {
   metrics: SystemMetrics
   overview: SystemOverview
   users: AdminUser[]
-}
-
-function RecentActivity({ entries }: { entries: ActivityEntry[] }) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-lg">Recent Activity</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {entries.length === 0 && <p className="text-sm text-muted-foreground">No activity recorded yet.</p>}
-        {entries.map((entry, index) => {
-          const { icon: Icon, describe } = ACTIVITY_TYPES[entry.type]
-          return (
-            <div key={index} className="flex items-start gap-3">
-              <Icon className="h-4 w-4 mt-0.5 shrink-0 text-primary" />
-              <div className="min-w-0">
-                <p className="text-sm text-foreground truncate" title={entry.detail ?? undefined}>{describe(entry.detail)}</p>
-                <p className="text-xs text-muted-foreground truncate">
-                  {entry.email} · {formatRelativeTime(entry.at)}
-                </p>
-              </div>
-            </div>
-          )
-        })}
-      </CardContent>
-    </Card>
-  )
 }
 
 export default function AdminDashboardPage() {
@@ -240,7 +206,7 @@ export default function AdminDashboardPage() {
             </CardContent>
           </Card>
 
-          <RecentActivity entries={overview.recent_activity} />
+          <RecentActivity entries={overview.recent_activity} showUser />
         </div>
       </div>
     </div>

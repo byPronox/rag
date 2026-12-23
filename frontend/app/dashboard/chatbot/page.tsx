@@ -1,244 +1,173 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { useEffect, useState } from "react"
+import { Bot, MessageSquare, Send, Sparkles, Store, User } from "lucide-react"
+import { BrandColorPicker } from "@/components/user/brand-color-picker"
+import { WidgetConfigPage } from "@/components/user/widget-config-page"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Spinner } from "@/components/ui/spinner"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
-import { Save, Code, Bot, MessageSquare, Sparkles, Store, User, Send, Check } from "lucide-react"
+import { Textarea } from "@/components/ui/textarea"
+import { getModels, type AIModel } from "@/lib/api"
+import { useAuth } from "@/lib/auth-context"
+import { useActiveCompany } from "@/lib/company-context"
+import { chatbotSnippet } from "@/lib/embed-code"
+import { CHAT_ICONS, useCompanyConfig, type WidgetConfig } from "@/lib/use-company-config"
 
-// Importaciones actualizadas
-import { getCompanyConfig, updateCompanyConfig, getModels, AIModel, CompanyConfig, RAG_API_URL } from "@/lib/api"
-// Importamos el hook del contexto de compañía
-import { useCompany } from "@/lib/company-context"
+const ICONS = { Bot, MessageSquare, Sparkles, Store }
+const MAX_WELCOME = 500
+const MAX_PROMPT = 8000
 
-const ICONS = {
-  Bot: Bot,
-  MessageSquare: MessageSquare,
-  Sparkles: Sparkles,
-  Store: Store,
-}
+function ModelSelect({ value, onChange }: { value: string; onChange: (model: string) => void }) {
+  const [models, setModels] = useState<AIModel[] | null>(null)
+  const [error, setError] = useState("")
 
-const PRESET_COLORS = [
-  { name: "Purple (Default)", value: "#8b5cf6" },
-  { name: "Blue", value: "#3b82f6" },
-  { name: "Emerald", value: "#10b981" },
-  { name: "Rose", value: "#f43f5e" },
-  { name: "Orange", value: "#f97316" },
-  { name: "Slate", value: "#64748b" },
-]
-
-export default function ChatbotConfigPage() {
-  const [isLoading, setIsLoading] = useState(true)
-  const [isSaving, setIsSaving] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const [availableModels, setAvailableModels] = useState<AIModel[]>([])
-
-  // Extraemos el estado global de la compañía activa
-  const { activeCompany, isLoadingCompanies } = useCompany()
-
-  const [config, setConfig] = useState({
-    welcome_message: "Hello! I'm your AI shopping assistant. How can I help you?",
-    system_prompt: "You are a helpful sales assistant...",
-    selected_llm_model: "",
-    theme_color: "#8b5cf6",
-    chat_icon: "Bot",
-    system_api_key: "your_master_api_key_here"
-  })
-
-  // Dependemos de activeCompany, si el usuario cambia de compañía, esto se vuelve a ejecutar
   useEffect(() => {
-    if (isLoadingCompanies || !activeCompany) return;
+    getModels().then(setModels).catch((err: Error) => setError(err.message))
+  }, [])
 
-    const fetchData = async () => {
-      setIsLoading(true)
-      try {
-        const [modelsData, companyConf] = await Promise.all([
-          getModels(),
-          getCompanyConfig(activeCompany.company_id)
-        ])
-
-        if (modelsData) {
-          setAvailableModels(modelsData.filter(m => m.is_active && m.type === "llm"))
-        }
-
-        if (companyConf) {
-          setConfig(prev => ({
-            ...prev,
-            welcome_message: companyConf.welcome_message || prev.welcome_message,
-            system_prompt: companyConf.system_prompt || prev.system_prompt,
-            selected_llm_model: companyConf.selected_llm_model || "",
-            theme_color: companyConf.theme_color || "#8b5cf6",
-            chat_icon: companyConf.chat_icon || "Bot",
-          }))
-        }
-      } catch (error) {
-        console.error("Error loading config:", error)
-      } finally {
-        setIsLoading(false)
-      }
-    }
-    fetchData()
-  }, [activeCompany, isLoadingCompanies])
-
-  const handleSave = async () => {
-    if (!activeCompany) return;
-
-    setIsSaving(true)
-    try {
-      const { system_api_key, ...configToSave } = config;
-
-      await updateCompanyConfig(activeCompany.company_id, configToSave as Partial<CompanyConfig>)
-      alert("Chatbot configuration saved successfully!")
-    } catch (error) {
-      alert("Error saving configuration.")
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  }
-
-  const embedCode = `
-<script>
-  window.RAG_CONFIG = {
-    apiKey: "${config.system_api_key}",
-    companyId: "${activeCompany?.company_id || 'ERROR_NO_COMPANY'}",
-    color: "${config.theme_color}",
-    icon: "${config.chat_icon}",
-    apiUrl: "${RAG_API_URL}" 
-  };
-</script>
-<script src="https://rag-frontend-tan.vercel.app/widget.js" async></script>
-`.trim()
-
-  const SelectedIcon = ICONS[config.chat_icon as keyof typeof ICONS] || Bot
-
-  if (isLoadingCompanies || isLoading) {
-    return (
-      <div className="space-y-6 animate-in fade-in duration-500 max-w-7xl mx-auto">
-        <div className="space-y-2">
-          <Skeleton className="h-8 w-48" />
-          <Skeleton className="h-4 w-72" />
-        </div>
-        <div className="grid gap-6 md:grid-cols-2">
-          <Skeleton className="h-[500px] w-full" />
-          <Skeleton className="h-[500px] w-full" />
-        </div>
-      </div>
-    )
-  }
-
-  if (!activeCompany) {
-    return (
-      <div className="flex flex-col justify-center items-center min-h-[50vh] space-y-4">
-        <Store className="w-16 h-16 text-muted-foreground opacity-50" />
-        <h2 className="text-xl font-semibold">No Companies Found</h2>
-        <p className="text-muted-foreground text-center max-w-md">
-          You need to sync at least one company from your Odoo panel before configuring the chatbot.
-        </p>
-      </div>
-    )
-  }
+  const isUnavailable = models !== null && value !== "" && !models.some((model) => model.id === value)
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold text-foreground">Chatbot Configuration</h1>
-          <p className="text-muted-foreground mt-1">Configure {activeCompany.name}'s behavior, appearance, and get your embed code.</p>
-        </div>
-        <div className="flex gap-3">
-          <Dialog>
-            <DialogTrigger asChild>
-              <Button variant="outline" className="gap-2">
-                <Code className="w-4 h-4" /> Embed Chatbot
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="sm:max-w-md">
-              <DialogHeader>
-                <DialogTitle>Embed on your website</DialogTitle>
-                <DialogDescription>
-                  Copy and paste this code snippet right before the closing <code className="bg-muted px-1 rounded">&lt;/body&gt;</code> tag on your website or e-commerce platform.
-                </DialogDescription>
-              </DialogHeader>
-              <div className="relative mt-4">
-                <pre className="bg-muted p-4 rounded-lg text-sm overflow-x-auto font-mono text-muted-foreground">
-                  {embedCode}
-                </pre>
-                <Button
-                  size="icon"
-                  variant="secondary"
-                  className="absolute top-2 right-2 h-8 w-8"
-                  onClick={() => copyToClipboard(embedCode)}
-                >
-                  {copied ? <Check className="h-4 w-4 text-green-500" /> : <Code className="h-4 w-4" />}
-                </Button>
-              </div>
-            </DialogContent>
-          </Dialog>
+    <div className="space-y-2">
+      <Label htmlFor="model">Language Model (LLM)</Label>
+      <Select value={value} onValueChange={(model) => model && onChange(model)}>
+        <SelectTrigger id="model" className="w-full">
+          <SelectValue placeholder={models ? "Select a model" : "Loading..."} />
+        </SelectTrigger>
+        <SelectContent>
+          {isUnavailable && <SelectItem value={value} disabled>{value} (no longer available)</SelectItem>}
+          {models?.map((model) => <SelectItem key={model.id} value={model.id}>{model.name}</SelectItem>)}
+        </SelectContent>
+      </Select>
+      {error && <p className="text-xs text-red-700">{error}</p>}
+      {isUnavailable && (
+        <p className="text-xs text-amber-700">Your current model is no longer available. Please choose another one.</p>
+      )}
+    </div>
+  )
+}
 
-          <Button onClick={handleSave} disabled={isSaving} className="gap-2">
-            {isSaving ? <Spinner className="w-4 h-4" /> : <Save className="w-4 h-4" />}
-            Save Changes
-          </Button>
-        </div>
+function ChatPreview({ config }: { config: WidgetConfig }) {
+  const Icon = ICONS[config.chat_icon]
+  const color = { backgroundColor: config.theme_color }
+
+  return (
+    <div aria-hidden className="w-full max-w-[400px] h-[600px] bg-card border border-border rounded-3xl shadow-xl relative overflow-hidden">
+      <div className="h-12 bg-muted/50 border-b border-border flex items-center gap-1.5 px-4">
+        <div className="w-3 h-3 rounded-full bg-red-400" />
+        <div className="w-3 h-3 rounded-full bg-amber-400" />
+        <div className="w-3 h-3 rounded-full bg-green-400" />
+      </div>
+      <div className="p-6 space-y-4 opacity-40">
+        <div className="h-8 w-3/4 bg-muted rounded-md" />
+        <div className="h-32 w-full bg-muted rounded-xl" />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* Left Column: Settings Form */}
-        <div className="space-y-6">
+      <div className="absolute bottom-5 inset-x-4 flex flex-col items-end gap-4">
+        <div className="w-full bg-card border border-border rounded-xl shadow-lg flex flex-col overflow-hidden">
+          <div className="px-4 py-3 flex items-center gap-2 text-white" style={color}>
+            <Icon className="w-5 h-5" />
+            <span className="text-sm font-medium">Assistant</span>
+          </div>
+          <div className="p-4 space-y-4 h-72 overflow-y-auto">
+            <div className="flex gap-3">
+              <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-white" style={color}>
+                <Icon className="w-4 h-4" />
+              </div>
+              <div className="max-w-[75%] px-3 py-2 rounded-xl rounded-tl-none text-sm bg-muted text-foreground whitespace-pre-wrap break-words">
+                {config.welcome_message || "…"}
+              </div>
+            </div>
+            <div className="flex gap-3 flex-row-reverse">
+              <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-white" style={color}>
+                <User className="w-4 h-4" />
+              </div>
+              <div className="max-w-[75%] px-3 py-2 rounded-xl rounded-tr-none text-sm text-white" style={color}>
+                I&apos;m looking for a product.
+              </div>
+            </div>
+          </div>
+          <div className="p-3 border-t border-border flex items-center gap-2">
+            <div className="flex-1 h-9 rounded-full border border-border px-4 flex items-center text-xs text-muted-foreground">
+              Ask about products...
+            </div>
+            <div className="h-9 w-9 rounded-full flex items-center justify-center text-white" style={color}>
+              <Send className="w-4 h-4" />
+            </div>
+          </div>
+        </div>
+        <div className="w-14 h-14 rounded-full shadow-lg flex items-center justify-center text-white" style={color}>
+          <Icon className="w-6 h-6" />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export default function ChatbotConfigPage() {
+  const company = useActiveCompany()
+  const { user } = useAuth()
+  const state = useCompanyConfig()
+  const { change } = state
+
+  return (
+    <WidgetConfigPage
+      title="Chatbot Configuration"
+      description={`Behavior, appearance and embed code of the assistant of ${company.name}.`}
+      state={state}
+      canSave={Boolean(state.config?.welcome_message.trim())}
+      getEmbed={(config) => ({
+        label: "Embed Chatbot",
+        instructions: (
+          <>Paste this code right before the closing <code>&lt;/body&gt;</code> tag of {company.name}&apos;s website.</>
+        ),
+        code: chatbotSnippet({
+          apiKey: user?.api_key ?? "",
+          companyId: company.company_id,
+          color: config.theme_color,
+          icon: config.chat_icon,
+        }),
+      })}
+      form={(config) => (
+        <>
           <Card>
             <CardHeader>
               <CardTitle>AI Behavior</CardTitle>
-              <CardDescription>Configure how your chatbot thinks and speaks.</CardDescription>
+              <CardDescription>How your assistant thinks and speaks.</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
+            <CardContent className="space-y-5">
+              <ModelSelect
+                value={config.selected_llm_model}
+                onChange={(selected_llm_model) => change({ selected_llm_model })}
+              />
               <div className="space-y-2">
-                <Label>Language Model (LLM)</Label>
-                <Select
-                  value={config.selected_llm_model}
-                  onValueChange={(val) => setConfig({ ...config, selected_llm_model: val })}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select AI Model" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {availableModels.map((m) => (
-                      <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <Label>Welcome Message</Label>
-                <Input
+                <Label htmlFor="welcome">Welcome Message</Label>
+                <Textarea
+                  id="welcome"
+                  rows={2}
+                  maxLength={MAX_WELCOME}
                   value={config.welcome_message}
-                  onChange={(e) => setConfig({ ...config, welcome_message: e.target.value })}
+                  onChange={(e) => change({ welcome_message: e.target.value })}
                   placeholder="Welcome to our store!"
                 />
-                <p className="text-xs text-muted-foreground">The first message the user sees when opening the chat.</p>
+                {config.welcome_message.trim() ? (
+                  <p className="text-xs text-muted-foreground">The first message shoppers see when they open the chat.</p>
+                ) : (
+                  <p className="text-xs text-red-700">Write a welcome message to save the changes.</p>
+                )}
               </div>
-
               <div className="space-y-2">
-                <Label>System Prompt</Label>
+                <Label htmlFor="prompt">System Prompt</Label>
                 <Textarea
-                  rows={4}
+                  id="prompt"
+                  rows={6}
+                  maxLength={MAX_PROMPT}
                   value={config.system_prompt}
-                  onChange={(e) => setConfig({ ...config, system_prompt: e.target.value })}
-                  placeholder="You are a polite assistant..."
+                  onChange={(e) => change({ system_prompt: e.target.value })}
+                  placeholder="You are a polite sales assistant..."
                 />
-                <p className="text-xs text-muted-foreground">Instructions that dictate the AI's personality and rules.</p>
+                <p className="text-xs text-muted-foreground">Personality and business rules of your brand.</p>
               </div>
             </CardContent>
           </Card>
@@ -246,134 +175,37 @@ export default function ChatbotConfigPage() {
           <Card>
             <CardHeader>
               <CardTitle>Appearance</CardTitle>
-              <CardDescription>Customize the widget to match your brand.</CardDescription>
+              <CardDescription>Match the widget with your brand. The color is shared with the search bar.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
-              {/* Color Picker */}
-              <div className="space-y-3">
-                <Label>Brand Color</Label>
-                <div className="flex flex-wrap gap-3">
-                  {PRESET_COLORS.map((color) => (
-                    <button
-                      key={color.value}
-                      onClick={() => setConfig({ ...config, theme_color: color.value })}
-                      className={`w-8 h-8 rounded-full border-2 transition-transform ${config.theme_color === color.value ? 'scale-110 border-foreground shadow-md' : 'border-transparent hover:scale-105'}`}
-                      style={{ backgroundColor: color.value }}
-                      title={color.name}
-                    />
-                  ))}
-                  <div className="flex items-center gap-2 ml-4 border-l pl-4 border-muted">
-                    <Input
-                      type="color"
-                      value={config.theme_color}
-                      onChange={(e) => setConfig({ ...config, theme_color: e.target.value })}
-                      className="w-8 h-8 p-0 border-0 rounded-full overflow-hidden cursor-pointer"
-                    />
-                    <span className="text-xs text-muted-foreground font-mono uppercase">{config.theme_color}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Icon Picker */}
+              <BrandColorPicker value={config.theme_color} onChange={(theme_color) => change({ theme_color })} />
               <div className="space-y-3">
                 <Label>Widget Icon</Label>
                 <div className="flex gap-3">
-                  {Object.entries(ICONS).map(([name, IconComponent]) => (
-                    <button
-                      key={name}
-                      onClick={() => setConfig({ ...config, chat_icon: name })}
-                      className={`w-12 h-12 rounded-xl flex items-center justify-center transition-all ${config.chat_icon === name
-                        ? 'text-white shadow-md'
-                        : 'bg-muted text-muted-foreground hover:bg-muted/80'
-                        }`}
-                      style={{ backgroundColor: config.chat_icon === name ? config.theme_color : undefined }}
-                    >
-                      <IconComponent className="w-6 h-6" />
-                    </button>
-                  ))}
+                  {CHAT_ICONS.map((name) => {
+                    const Icon = ICONS[name]
+                    const isSelected = config.chat_icon === name
+                    return (
+                      <button
+                        key={name}
+                        type="button"
+                        aria-label={`${name} icon`}
+                        aria-pressed={isSelected}
+                        onClick={() => change({ chat_icon: name })}
+                        className={`w-12 h-12 rounded-xl flex items-center justify-center transition-all ${isSelected ? "text-white shadow-md" : "bg-muted text-muted-foreground hover:bg-muted/80"}`}
+                        style={isSelected ? { backgroundColor: config.theme_color } : undefined}
+                      >
+                        <Icon className="w-6 h-6" />
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
             </CardContent>
           </Card>
-        </div>
-
-        {/* Right Column: Live Preview */}
-        <div className="flex flex-col items-center pt-8">
-          <div className="mb-4 text-sm font-medium text-muted-foreground uppercase tracking-widest">Live Preview</div>
-
-          {/* Mock Browser/Phone Window */}
-          <div className="w-full max-w-[400px] h-[600px] bg-[var(--surface-container-lowest)] border border-[var(--outline-variant)] rounded-3xl shadow-2xl relative overflow-hidden flex flex-col">
-            {/* Fake Header */}
-            <div className="h-14 bg-muted/30 border-b border-[var(--outline-variant)] flex items-center px-4">
-              <div className="flex gap-1.5">
-                <div className="w-3 h-3 rounded-full bg-red-400" />
-                <div className="w-3 h-3 rounded-full bg-amber-400" />
-                <div className="w-3 h-3 rounded-full bg-green-400" />
-              </div>
-            </div>
-
-            {/* Fake Content */}
-            <div className="flex-1 p-6 flex flex-col gap-4 opacity-30 pointer-events-none">
-              <div className="h-8 w-3/4 bg-muted rounded-md" />
-              <div className="h-32 w-full bg-muted rounded-xl" />
-              <div className="grid grid-cols-2 gap-4">
-                <div className="h-40 bg-muted rounded-xl" />
-                <div className="h-40 bg-muted rounded-xl" />
-              </div>
-            </div>
-
-            {/* PREVIEW CHAT WIDGET (Always Open) */}
-            <div className="absolute bottom-6 right-6 flex flex-col items-end z-10 w-[340px]">
-              <div className="w-full bg-[var(--surface-container-lowest)] border border-[var(--outline-variant)] rounded-xl shadow-lg flex flex-col overflow-hidden mb-4">
-                <div className="px-4 py-3 border-b border-[var(--outline-variant)] flex justify-between items-center" style={{ backgroundColor: config.theme_color }}>
-                  <div className="flex items-center gap-2 text-white">
-                    <SelectedIcon className="w-5 h-5" />
-                    <span className="text-xs font-medium">Assistant</span>
-                  </div>
-                </div>
-
-                <div className="p-4 space-y-4 h-64 bg-background">
-                  {/* Assistant Message */}
-                  <div className="flex gap-3">
-                    <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-white" style={{ backgroundColor: config.theme_color }}>
-                      <SelectedIcon className="w-4 h-4" />
-                    </div>
-                    <div className="max-w-[75%] px-3 py-2 rounded-xl text-sm bg-[var(--surface-container)] text-[var(--on-surface)] rounded-tl-none">
-                      {config.welcome_message}
-                    </div>
-                  </div>
-                  {/* User Message */}
-                  <div className="flex gap-3 flex-row-reverse">
-                    <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-white" style={{ backgroundColor: config.theme_color }}>
-                      <User className="w-4 h-4" />
-                    </div>
-                    <div className="max-w-[75%] px-3 py-2 rounded-xl text-sm text-white rounded-tr-none" style={{ backgroundColor: config.theme_color }}>
-                      I'm looking for a product.
-                    </div>
-                  </div>
-                </div>
-
-                <div className="p-3 border-t border-[var(--outline-variant)] bg-[var(--surface)]">
-                  <div className="flex gap-2">
-                    <Input disabled placeholder="Ask about products..." className="flex-1 rounded-full text-xs h-9 pointer-events-none" />
-                    <Button disabled size="icon" className="h-9 w-9 rounded-full text-white pointer-events-none" style={{ backgroundColor: config.theme_color }}>
-                      <Send className="w-4 h-4" />
-                    </Button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Chat Bubble Button Preview */}
-              <div
-                className="w-14 h-14 rounded-full shadow-lg flex items-center justify-center text-white cursor-not-allowed"
-                style={{ backgroundColor: config.theme_color }}
-              >
-                <SelectedIcon className="w-6 h-6" />
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+        </>
+      )}
+      preview={(config) => <ChatPreview config={config} />}
+    />
   )
 }

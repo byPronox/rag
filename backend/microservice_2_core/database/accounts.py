@@ -1,7 +1,7 @@
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from models.schema import Platform, User, UserCompany, UserConfig
+from models.schema import AIModel, Platform, User, UserCompany, UserConfig
 from security.jwt_handler import generate_api_key, get_password_hash
 
 
@@ -15,6 +15,11 @@ def find_user_config(db: Session, user_id: int) -> UserConfig | None:
 
 def find_platform(db: Session, platform_id: str) -> Platform | None:
     return db.query(Platform).filter(Platform.id == platform_id).first()
+
+
+def is_llm_available(db: Session, model_id: str) -> bool:
+    return db.query(AIModel.id).filter(
+        AIModel.id == model_id, AIModel.type == "llm", AIModel.is_active.is_(True)).first() is not None
 
 
 def create_account(db: Session, email: str, password: str, role: str, platform: str) -> User:

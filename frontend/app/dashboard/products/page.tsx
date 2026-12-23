@@ -1,228 +1,181 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { useCompany } from "@/lib/company-context"
-import { getCompanyProducts, ProductItem } from "@/lib/api"
-import { Card, CardContent, CardHeader, CardTitle, CardFooter } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
+import { useCallback, useState } from "react"
+import { AlertTriangle, CheckCircle2, Clock, ExternalLink, Image as ImageIcon, Package, PackageX, Search, Tag } from "lucide-react"
+import { Pager } from "@/components/panel/log-table"
+import { Notice } from "@/components/panel/notice"
+import { StatCard } from "@/components/panel/stat-card"
+import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
-import { PackageSearch, ExternalLink, Image as ImageIcon, Search, Tag, DollarSign, Box } from "lucide-react"
+import { getCompanyProducts, type CatalogFilters, type CatalogProduct } from "@/lib/api"
+import { useActiveCompany } from "@/lib/company-context"
+import { formatDateTime, formatNumber, formatPrice, formatRelativeTime } from "@/lib/format"
+import { useDebounced, useLogs } from "@/lib/use-logs"
 
-export default function ProductsPage() {
-  const { activeCompany, isLoadingCompanies } = useCompany()
-  const [products, setProducts] = useState<ProductItem[]>([])
-  const [isLoading, setIsLoading] = useState(false)
-  const [searchQuery, setSearchQuery] = useState("")
+const ALL = "all"
+const isWebUrl = (url: string | null): url is string => /^https?:\/\//i.test(url ?? "")
 
-  useEffect(() => {
-    async function fetchProducts() {
-      if (activeCompany) {
-        setIsLoading(true)
-        try {
-          const data = await getCompanyProducts(activeCompany.company_id)
-          setProducts(data)
-        } catch (error) {
-          console.error("Error fetching products:", error)
-        } finally {
-          setIsLoading(false)
-        }
-      } else {
-        setProducts([])
-      }
-    }
-
-    fetchProducts()
-  }, [activeCompany])
-
-  const filteredProducts = products.filter(
-    (product) =>
-      product.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      product.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      product.category?.toLowerCase().includes(searchQuery.toLowerCase())
-  )
-
-  if (isLoadingCompanies || isLoading) {
-    return (
-      <div className="space-y-6 animate-in fade-in duration-500 max-w-7xl mx-auto">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="space-y-2">
-            <Skeleton className="h-8 w-48" />
-            <Skeleton className="h-4 w-72" />
-          </div>
-          <Skeleton className="h-10 w-32" />
-        </div>
-        
-        <div className="border border-border rounded-xl bg-card overflow-hidden">
-          <div className="p-4 border-b border-border bg-muted/20">
-            <Skeleton className="h-6 w-1/4" />
-          </div>
-          <div className="p-4 space-y-4">
-            {Array.from({length: 6}).map((_, i) => (
-               <Skeleton key={i} className="h-12 w-full" />
-            ))}
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  if (!activeCompany) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center space-y-4">
-        <div className="w-16 h-16 bg-muted rounded-full flex items-center justify-center">
-          <PackageSearch className="w-8 h-8 text-muted-foreground" />
-        </div>
-        <div>
-          <h2 className="text-xl font-semibold text-foreground">No Company Selected</h2>
-          <p className="text-muted-foreground mt-1 max-w-sm">
-            Please select a company from the sidebar to view its exported products.
-          </p>
-        </div>
-      </div>
-    )
-  }
+function ProductImage({ product }: { product: CatalogProduct }) {
+  const [hasFailed, setHasFailed] = useState(false)
 
   return (
-    <div className="max-w-7xl mx-auto space-y-8 animate-in fade-in duration-500">
-      {/* Header Section */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-card p-6 rounded-xl border border-border shadow-sm">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center">
-            <PackageSearch className="w-6 h-6 text-primary" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-foreground tracking-tight">Exported Products</h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              Viewing the synchronized catalog for <span className="font-semibold text-foreground">{activeCompany.name}</span>
+    <div className="h-40 bg-muted/30 flex items-center justify-center border-b border-border">
+      {isWebUrl(product.image_128_url) && !hasFailed ? (
+        <img
+          src={product.image_128_url}
+          alt={product.name ?? ""}
+          loading="lazy"
+          className="object-contain w-full h-full p-4"
+          onError={() => setHasFailed(true)}
+        />
+      ) : (
+        <ImageIcon className="w-10 h-10 text-muted-foreground/30" />
+      )}
+    </div>
+  )
+}
+
+function ProductCard({ product }: { product: CatalogProduct }) {
+  const stock = product.stock ?? 0
+
+  return (
+    <Card className="p-0 gap-0 overflow-hidden">
+      <ProductImage product={product} />
+      <div className="p-4 flex-1 flex flex-col gap-3">
+        <div className="flex-1 space-y-1.5">
+          <h2 className="font-semibold text-sm text-foreground line-clamp-2" title={product.name ?? undefined}>
+            {product.name ?? "Unnamed product"}
+          </h2>
+          <p className="text-xs text-muted-foreground font-mono truncate">{product.sku ?? "No SKU"}</p>
+          {product.category && (
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Tag className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate" title={product.category}>{product.category}</span>
             </p>
-          </div>
+          )}
         </div>
 
-        {/* Stats */}
-        <div className="flex items-center gap-6 px-4 py-2 bg-muted/50 rounded-lg">
-          <div className="text-center">
-            <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider">Total Items</p>
-            <p className="text-xl font-bold text-foreground">{products.length}</p>
-          </div>
-          <div className="w-px h-8 bg-border"></div>
-          <div className="text-center">
-            <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider">Categories</p>
-            <p className="text-xl font-bold text-foreground">
-              {new Set(products.map((p) => p.category).filter(Boolean)).size}
-            </p>
-          </div>
+        <div className="flex items-center justify-between text-sm">
+          <span className="font-semibold text-foreground">{formatPrice(product.price, product.currency)}</span>
+          <span className={stock > 0 ? "text-muted-foreground" : "text-red-700 font-medium"}>
+            {stock > 0 ? `${formatNumber(stock)} in stock` : "Out of stock"}
+          </span>
         </div>
+
+        <div className="pt-3 border-t border-border flex items-center justify-between gap-2 text-xs">
+          <span
+            className={`flex items-center gap-1.5 ${product.is_indexed ? "text-green-700" : "text-amber-700"}`}
+            title={product.synced_at ? `Synced ${formatDateTime(product.synced_at)}` : undefined}
+          >
+            {product.is_indexed ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
+            {product.is_indexed ? "Indexed" : "Pending"}
+            {product.synced_at && ` · ${formatRelativeTime(product.synced_at)}`}
+          </span>
+          {isWebUrl(product.website_url) && (
+            <a
+              href={product.website_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1 font-medium text-primary hover:underline"
+            >
+              View
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          )}
+        </div>
+        {product.is_shared && <p className="text-xs text-muted-foreground">Shared with all your companies</p>}
+      </div>
+    </Card>
+  )
+}
+
+export default function ProductsPage() {
+  const company = useActiveCompany()
+  const companyId = company.company_id
+  const [searchText, setSearchText] = useState("")
+  const [stock, setStock] = useState(ALL)
+  const search = useDebounced(searchText.trim())
+
+  const filters: CatalogFilters = { search, in_stock: stock === ALL ? undefined : stock === "available" }
+  const catalog = useLogs(
+    useCallback((f: CatalogFilters, page: number, size: number) => getCompanyProducts(companyId, f, page, size), [companyId]),
+    filters,
+  )
+  const summary = catalog.data?.summary
+  const pending = summary ? summary.products - summary.indexed : 0
+
+  return (
+    <div className="max-w-7xl mx-auto space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold text-foreground">Exported Products</h1>
+        <p className="text-muted-foreground mt-1">Catalog of {company.name} synced from your store.</p>
       </div>
 
-      {/* Search Bar */}
-      <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
-        <Input
-          placeholder="Search products by name, SKU, or category..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="pl-10 h-12 bg-card border-border shadow-sm text-base rounded-xl transition-all hover:border-primary/50 focus:border-primary"
+      {catalog.error && <Notice>{catalog.error}</Notice>}
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <StatCard
+          title="Products"
+          value={summary ? formatNumber(summary.products) : "—"}
+          icon={Package}
+          hint={pending > 0 ? `${formatNumber(pending)} pending to be indexed` : "All available in the semantic search"}
+        />
+        <StatCard
+          title="Out of Stock"
+          value={summary ? formatNumber(summary.out_of_stock) : "—"}
+          icon={PackageX}
+          hint="Ranked lower in the search results"
+        />
+        <StatCard
+          title="Last Sync"
+          value={summary?.last_sync_at ? formatRelativeTime(summary.last_sync_at) : "—"}
+          icon={Clock}
+          hint={summary?.last_sync_at ? formatDateTime(summary.last_sync_at) : "No sync recorded"}
         />
       </div>
 
-      {/* Products Grid */}
-      {products.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 text-center bg-card border border-dashed border-border rounded-xl">
-          <Box className="w-12 h-12 text-muted-foreground/50 mb-4" />
-          <h3 className="text-lg font-medium text-foreground">No products found</h3>
-          <p className="text-sm text-muted-foreground mt-1">
-            This company doesn't have any products synchronized yet.
-          </p>
+      <div className="flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Input
+            placeholder="Search by name, SKU or category..."
+            aria-label="Search products"
+            className="pl-9 bg-card"
+            maxLength={200}
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+          />
         </div>
-      ) : filteredProducts.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 text-center">
-          <Search className="w-12 h-12 text-muted-foreground/50 mb-4" />
-          <h3 className="text-lg font-medium text-foreground">No matching products</h3>
-          <p className="text-sm text-muted-foreground mt-1">
-            Try adjusting your search query.
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-          {filteredProducts.map((product) => (
-            <Card key={product.variant_id} className="group overflow-hidden flex flex-col transition-all hover:shadow-md hover:border-primary/30 bg-card">
-              {/* Product Image Area */}
-              <div className="aspect-square bg-muted/30 relative flex items-center justify-center border-b border-border overflow-hidden">
-                {product.image_512_url || product.image_128_url ? (
-                  <img 
-                    src={(product.image_512_url || product.image_128_url)!.startsWith('http') ? (product.image_512_url || product.image_128_url) : `data:image/jpeg;base64,${product.image_512_url || product.image_128_url}`} 
-                    alt={product.name} 
-                    className="object-contain w-full h-full p-4 group-hover:scale-105 transition-transform duration-500"
-                    onError={(e) => {
-                      // Fallback si la imagen falla
-                      e.currentTarget.style.display = 'none';
-                      e.currentTarget.parentElement?.classList.add('fallback-icon');
-                    }}
-                  />
-                ) : (
-                  <ImageIcon className="w-12 h-12 text-muted-foreground/30" />
-                )}
-                {/* Fallback Icon placeholder */}
-                <div className="hidden absolute inset-0 items-center justify-center [.fallback-icon_&]:flex">
-                   <ImageIcon className="w-12 h-12 text-muted-foreground/30" />
-                </div>
-                
-                <div className="absolute top-3 right-3 flex flex-col gap-2">
-                  <Badge className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm font-mono text-xs">
-                    {product.sku}
-                  </Badge>
-                </div>
-              </div>
+        <Select value={stock} onValueChange={setStock}>
+          <SelectTrigger className="w-full sm:w-44 bg-card" aria-label="Stock">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL}>All products</SelectItem>
+            <SelectItem value="available">In stock</SelectItem>
+            <SelectItem value="missing">Out of stock</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
 
-              <CardContent className="p-5 flex-1 flex flex-col">
-                <div className="flex-1">
-                  <h3 className="font-semibold text-foreground line-clamp-2 leading-tight group-hover:text-primary transition-colors">
-                    {product.name}
-                  </h3>
-                  {product.category && (
-                    <div className="flex items-center gap-1.5 mt-3 text-xs text-muted-foreground">
-                      <Tag className="w-3.5 h-3.5" />
-                      <span className="truncate">{product.category}</span>
-                    </div>
-                  )}
-                </div>
-                
-                <div className="mt-5 grid grid-cols-2 gap-3 pt-4 border-t border-border">
-                  <div>
-                    <p className="text-xs text-muted-foreground mb-1">Price</p>
-                    <div className="flex items-center text-sm font-medium text-foreground">
-                      <DollarSign className="w-3.5 h-3.5 text-green-500 mr-0.5" />
-                      {product.price_excluded ? Number(product.price_excluded).toFixed(2) : "0.00"}
-                    </div>
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground mb-1">Stock</p>
-                    <div className="flex items-center text-sm font-medium">
-                      <Box className={`w-3.5 h-3.5 mr-1.5 ${product.stock > 0 ? "text-blue-500" : "text-destructive"}`} />
-                      <span className={product.stock > 0 ? "text-foreground" : "text-destructive"}>
-                        {product.stock || 0} units
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-              
-              {product.website_url && (
-                <CardFooter className="p-4 pt-0">
-                  <a 
-                    href={product.website_url} 
-                    target="_blank" 
-                    rel="noopener noreferrer"
-                    className="w-full flex items-center justify-center gap-2 py-2 text-sm font-medium text-primary bg-primary/5 hover:bg-primary/10 rounded-lg transition-colors"
-                  >
-                    <ExternalLink className="w-4 h-4" />
-                    View in Store
-                  </a>
-                </CardFooter>
-              )}
-            </Card>
-          ))}
+      {!catalog.data ? (
+        catalog.isLoading && <Skeleton className="h-96 w-full" />
+      ) : catalog.data.total === 0 ? (
+        <Card>
+          <CardContent className="py-10 text-center text-sm text-muted-foreground">
+            {summary?.products === 0
+              ? "This company has no synced products yet. Run a full resync from your store."
+              : "No products match these filters."}
+          </CardContent>
+        </Card>
+      ) : (
+        <div className={`space-y-6 transition-opacity ${catalog.isLoading ? "opacity-50" : ""}`}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {catalog.data.items.map((product) => <ProductCard key={product.variant_id} product={product} />)}
+          </div>
+          <Pager total={catalog.data.total} page={catalog.page} onPageChange={catalog.setPage} />
         </div>
       )}
     </div>

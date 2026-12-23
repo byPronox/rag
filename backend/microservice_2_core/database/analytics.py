@@ -5,6 +5,7 @@ from math import ceil
 from sqlalchemy import Numeric, cast, distinct, extract, func
 from sqlalchemy.orm import Session
 
+from database.queries import EVERYONE, Scope
 from models.schema import (
     ChatHistory,
     ProductEmbedding,
@@ -18,6 +19,7 @@ from models.schema import (
 HOUR = timedelta(hours=1)
 DAY = timedelta(days=1)
 WEEK = timedelta(days=7)
+BUCKET_NAMES = {HOUR: "hour", DAY: "day", WEEK: "week"}
 RANGE_DAYS = {"7d": 7, "30d": 30, "90d": 90}
 MAX_DAILY_BUCKETS = 90
 TOP_RESULTS = 5
@@ -44,12 +46,14 @@ def _as_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
-def _first_record_at(db: Session) -> datetime | None:
-    dates = [db.query(func.min(table.created_at)).scalar() for table in (ChatHistory, SearchHistory)]
+def _first_record_at(db: Session, scope: Scope) -> datetime | None:
+    dates = [
+        db.query(func.min(table.created_at)).filter(*scope.of(table)).scalar() for table in (ChatHistory, SearchHistory)
+    ]
     return min((_as_utc(date) for date in dates if date), default=None)
 
 
-def build_period(db: Session, time_range: str, utc_offset: int) -> Period:
+def build_period(db: Session, time_range: str, utc_offset: int, scope: Scope = EVERYONE) -> Period:
     now = datetime.now(timezone.utc)
     local_zone = timezone(timedelta(minutes=utc_offset))
     local_now = now.astimezone(local_zone)
@@ -59,7 +63,7 @@ def build_period(db: Session, time_range: str, utc_offset: int) -> Period:
         return Period(start.astimezone(timezone.utc), now, HOUR)
 
     if time_range == "all":
-        first_day = (_first_record_at(db) or now).astimezone(local_zone)
+        first_day = (_first_record_at(db, scope) or now).astimezone(local_zone)
     else:
         first_day = local_now - (RANGE_DAYS[time_range] - 1) * DAY
     start = first_day.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
@@ -70,20 +74,20 @@ def _to_int(value) -> int | None:
     return None if value is None else round(value)
 
 
-def usage_totals(db: Session, period: Period) -> dict:
+def usage_totals(db: Session, period: Period, scope: Scope) -> dict:
     chats, conversations, tokens, chat_latency = db.query(
         func.count(ChatHistory.id).filter(IS_QUESTION),
         func.count(distinct(ChatHistory.session_id)).filter(IS_QUESTION),
         func.coalesce(func.sum(ChatHistory.tokens_used), 0),
         func.avg(ChatHistory.latency_ms).filter(IS_ANSWER, ChatHistory.latency_ms > 0),
-    ).filter(*period.contains(ChatHistory.created_at)).one()
+    ).filter(*period.contains(ChatHistory.created_at), *scope.of(ChatHistory)).one()
 
     searches, measured, without_results, search_latency = db.query(
         func.count(SearchHistory.id),
         func.count(SearchHistory.results_count),
         func.count(SearchHistory.id).filter(SearchHistory.results_count == 0),
         func.avg(SearchHistory.latency_ms),
-    ).filter(*period.contains(SearchHistory.created_at)).one()
+    ).filter(*period.contains(SearchHistory.created_at), *scope.of(SearchHistory)).one()
 
     return {
         "chats": chats,
@@ -97,17 +101,18 @@ def usage_totals(db: Session, period: Period) -> dict:
     }
 
 
-def _count_by_bucket(db: Session, period: Period, table, *columns) -> dict[int, tuple]:
+def _count_by_bucket(db: Session, period: Period, scope: Scope, table, *columns) -> dict[int, tuple]:
     seconds_since_start = cast(extract("epoch", table.created_at), Numeric) - int(period.start.timestamp())
     bucket = func.floor(seconds_since_start / int(period.bucket.total_seconds())).label("bucket")
-    rows = db.query(bucket, *columns).filter(*period.contains(table.created_at)).group_by("bucket").all()
+    rows = db.query(bucket, *columns).filter(
+        *period.contains(table.created_at), *scope.of(table)).group_by("bucket").all()
     return {int(row[0]): tuple(row[1:]) for row in rows}
 
 
-def usage_timeline(db: Session, period: Period) -> list[dict]:
-    chats = _count_by_bucket(db, period, ChatHistory, func.count(ChatHistory.id).filter(IS_QUESTION))
+def usage_timeline(db: Session, period: Period, scope: Scope) -> list[dict]:
+    chats = _count_by_bucket(db, period, scope, ChatHistory, func.count(ChatHistory.id).filter(IS_QUESTION))
     searches = _count_by_bucket(
-        db, period, SearchHistory,
+        db, period, scope, SearchHistory,
         func.count(SearchHistory.id),
         func.count(SearchHistory.id).filter(SearchHistory.results_count == 0),
     )
@@ -123,11 +128,12 @@ def usage_timeline(db: Session, period: Period) -> list[dict]:
     return timeline
 
 
-def top_queries(db: Session, period: Period, only_without_results: bool = False) -> list[dict]:
+def top_queries(db: Session, period: Period, scope: Scope, only_without_results: bool = False) -> list[dict]:
     query_text = func.lower(func.trim(SearchHistory.query_text)).label("query")
     hits = func.count(SearchHistory.id).label("hits")
     rows = db.query(query_text, hits, func.avg(SearchHistory.top_score)).filter(
         *period.contains(SearchHistory.created_at),
+        *scope.of(SearchHistory),
         func.trim(SearchHistory.query_text) != "",
     )
     if only_without_results:
@@ -136,6 +142,19 @@ def top_queries(db: Session, period: Period, only_without_results: bool = False)
         {"query": query, "hits": count, "similarity": None if score is None else round(100 * float(score))}
         for query, count, score in rows.group_by("query").order_by(hits.desc(), "query").limit(TOP_RESULTS)
     ]
+
+
+def usage_report(db: Session, time_range: str, utc_offset: int, scope: Scope = EVERYONE) -> dict:
+    period = build_period(db, time_range, utc_offset, scope)
+    return {
+        "range": time_range,
+        "bucket": BUCKET_NAMES[period.bucket],
+        "totals": usage_totals(db, period, scope),
+        "previous_totals": None if time_range == "all" else usage_totals(db, period.previous(), scope),
+        "timeline": usage_timeline(db, period, scope),
+        "top_queries": top_queries(db, period, scope),
+        "queries_without_results": top_queries(db, period, scope, only_without_results=True),
+    }
 
 
 def tenant_activity(db: Session, period: Period) -> list[dict]:
@@ -171,21 +190,35 @@ def platform_totals(db: Session) -> dict:
     }
 
 
-def recent_activity(db: Session) -> list[dict]:
+def _last_questions(db: Session, scope: Scope) -> list[dict]:
     chats = db.query(User.email, ChatHistory.message, ChatHistory.created_at).join(
-        User, User.id == ChatHistory.user_id).filter(IS_QUESTION).order_by(
+        User, User.id == ChatHistory.user_id).filter(IS_QUESTION, *scope.of(ChatHistory)).order_by(
         ChatHistory.created_at.desc()).limit(RECENT_ACTIVITY_LIMIT)
+    return [{"type": "chat", "email": email, "detail": message, "at": _as_utc(at)} for email, message, at in chats]
+
+
+def _last_searches(db: Session, scope: Scope) -> list[dict]:
     searches = db.query(User.email, SearchHistory.query_text, SearchHistory.created_at).join(
-        User, User.id == SearchHistory.user_id).order_by(
+        User, User.id == SearchHistory.user_id).filter(*scope.of(SearchHistory)).order_by(
         SearchHistory.created_at.desc()).limit(RECENT_ACTIVITY_LIMIT)
+    return [{"type": "search", "email": email, "detail": query, "at": _as_utc(at)} for email, query, at in searches]
+
+
+def _last_syncs(db: Session) -> list[dict]:
     last_sync = func.max(ProductSyncVersion.updated_at)
     syncs = db.query(User.email, last_sync).join(
         User, User.id == ProductSyncVersion.user_id).group_by(User.email).order_by(
         last_sync.desc()).limit(RECENT_ACTIVITY_LIMIT)
+    return [{"type": "sync", "email": email, "detail": None, "at": _as_utc(at)} for email, at in syncs]
 
-    entries = [
-        *({"type": "chat", "email": email, "detail": message, "at": _as_utc(at)} for email, message, at in chats),
-        *({"type": "search", "email": email, "detail": query, "at": _as_utc(at)} for email, query, at in searches),
-        *({"type": "sync", "email": email, "detail": None, "at": _as_utc(at)} for email, at in syncs),
-    ]
+
+def _newest(entries: list[dict]) -> list[dict]:
     return sorted(entries, key=lambda entry: entry["at"], reverse=True)[:RECENT_ACTIVITY_LIMIT]
+
+
+def recent_activity(db: Session) -> list[dict]:
+    return _newest([*_last_questions(db, EVERYONE), *_last_searches(db, EVERYONE), *_last_syncs(db)])
+
+
+def company_activity(db: Session, scope: Scope) -> list[dict]:
+    return _newest([*_last_questions(db, scope), *_last_searches(db, scope)])

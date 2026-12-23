@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from config.settings import settings
 from database.accounts import find_user_by_email, find_user_config
 from database.connection import get_db
+from database.queries import Scope
 from models.schema import User, UserCompany, UserConfig
 from security.jwt_handler import decode_access_token
 
@@ -78,6 +79,7 @@ def get_owned_company(company_id: str, current_user: CurrentUser, db: DbSession)
     company = db.query(UserCompany).filter(
         UserCompany.user_id == current_user.id,
         UserCompany.platform_company_id == company_id,
+        UserCompany.is_active.is_(True),
     ).first()
     if not company:
         raise HTTPException(status_code=404, detail="Company not found.")
@@ -85,6 +87,13 @@ def get_owned_company(company_id: str, current_user: CurrentUser, db: DbSession)
 
 
 OwnedCompany = Annotated[UserCompany, Depends(get_owned_company)]
+
+
+def get_company_scope(company: OwnedCompany) -> Scope:
+    return Scope(company.user_id, company.platform_company_id)
+
+
+CompanyScope = Annotated[Scope, Depends(get_company_scope)]
 
 
 def get_owned_config(current_user: CurrentUser, db: DbSession) -> UserConfig:

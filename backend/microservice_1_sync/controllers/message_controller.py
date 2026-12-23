@@ -286,15 +286,21 @@ def _authenticate_tenant(cur, api_key, action):
     return row[0]
 
 
+# Una compañía nueva empieza con los valores por defecto de Admin -> Settings (global_settings).
+INSERT_COMPANY_SQL = """
+    INSERT INTO user_companies (user_id, platform, platform_company_id, company_name,
+                                selected_llm_model, welcome_message, system_prompt)
+    SELECT company.*, defaults.default_llm_model, defaults.default_welcome_message, defaults.default_system_prompt
+    FROM (SELECT CAST(%s AS INTEGER), 'odoo', CAST(%s AS VARCHAR), CAST(%s AS VARCHAR)) AS company
+    LEFT JOIN global_settings AS defaults ON defaults.id = 1
+    ON CONFLICT (user_id, platform, platform_company_id) DO UPDATE SET company_name = EXCLUDED.company_name
+"""
+
+
 def _sync_companies(cur, user_id, data):
     companies_data = data.get('companies')
     for comp in companies_data:
-        cur.execute("""
-            INSERT INTO user_companies (user_id, platform, platform_company_id, company_name)
-            VALUES (%s, 'odoo', %s, %s)
-            ON CONFLICT (user_id, platform, platform_company_id)
-            DO UPDATE SET company_name = EXCLUDED.company_name;
-        """, (user_id, str(comp['id']), comp['name']))
+        cur.execute(INSERT_COMPANY_SQL, (user_id, str(comp['id']), comp['name']))
     log.info("Handshake complete. Tenant %s synced %d companies.", user_id, len(companies_data))
 
 
@@ -315,11 +321,7 @@ def _ensure_company(cur, user_id, company_id, company_name):
     """, (user_id, company_id))
     row = cur.fetchone()
     if row is None:
-        cur.execute("""
-            INSERT INTO user_companies (user_id, platform, platform_company_id, company_name)
-            VALUES (%s, 'odoo', %s, %s)
-            ON CONFLICT (user_id, platform, platform_company_id) DO NOTHING
-        """, (user_id, company_id, company_name or f"Company {company_id}"))
+        cur.execute(INSERT_COMPANY_SQL, (user_id, company_id, company_name or f"Company {company_id}"))
         log.info("Company %s auto-registered for tenant %s", company_id, user_id)
         return
     if not row[0]:

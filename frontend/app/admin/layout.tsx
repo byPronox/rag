@@ -64,7 +64,7 @@ export default function AdminLayout({
   return (
     <div className="min-h-screen bg-background">
       {/* Sidebar */}
-      <AdminSidebar />
+      <AdminSidebar isOpen={isMobileMenuOpen} onClose={() => setIsMobileMenuOpen(false)} />
 
       {/* Mobile sidebar overlay */}
       {isMobileMenuOpen && (
