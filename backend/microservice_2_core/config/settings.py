@@ -1,16 +1,18 @@
 import os
 
-class Settings:
-    _raw_db_url = os.getenv("DATABASE_URL")
-    
-    if _raw_db_url.startswith("postgres://"):
-        DATABASE_URL = _raw_db_url.replace("postgres://", "postgresql://", 1)
-    else:
-        DATABASE_URL = _raw_db_url
 
-    SECRET_KEY = os.getenv("SECRET_KEY")
+class Settings:
+    DATABASE_URL = os.environ["DATABASE_URL"].replace("postgres://", "postgresql://", 1)
+    SECRET_KEY = os.environ["SECRET_KEY"]
+    FRONTEND_URLS = [url.strip() for url in os.getenv("FRONTEND_URLS", "").split(",") if url.strip()]
+    ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))
+    INITIAL_ADMIN_EMAIL = os.getenv("INITIAL_ADMIN_EMAIL")
+    INITIAL_ADMIN_PASSWORD = os.getenv("INITIAL_ADMIN_PASSWORD")
+    GROQ_TIMEOUT_SECONDS = float(os.getenv("GROQ_TIMEOUT_SECONDS", "15"))
+
     ALGORITHM = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES = 1440
-    FRONTEND_URLS = os.getenv("FRONTEND_URLS")
+    SESSION_COOKIE_NAME = "rag_token"
+    SESSION_COOKIE_MAX_AGE = ACCESS_TOKEN_EXPIRE_MINUTES * 60
+
 
 settings = Settings()

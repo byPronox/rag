@@ -12,6 +12,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends libpq-dev gcc &
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+ENV WEB_CONCURRENCY=2
+
 COPY . .
 
 EXPOSE 8000

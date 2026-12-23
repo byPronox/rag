@@ -1,58 +1,90 @@
-from fastapi import Depends, HTTPException, status, Request
-from jose import jwt, JWTError
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, Request, status
+from jose import JWTError
 from sqlalchemy.orm import Session
-from database.connection import get_db
-from models.schema import User
+
 from config.settings import settings
+from database.accounts import find_user_by_email, find_user_config
+from database.connection import get_db
+from models.schema import User, UserCompany, UserConfig
+from security.jwt_handler import decode_access_token
 
-def get_token_from_request(request: Request) -> str:
-    token = request.cookies.get("rag_token")
-    
-    if not token:
-        auth_header = request.headers.get("Authorization")
-        if auth_header and auth_header.startswith("Bearer "):
-            token = auth_header.replace("Bearer ", "")
-            
-    if not token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not authenticated"
-        )
-        
-    return token.replace("Bearer ", "") if "Bearer" in token else token
+BEARER_PREFIX = "Bearer "
 
-def get_current_user(token: str = Depends(get_token_from_request), db: Session = Depends(get_db)) -> User:
-    credentials_exception = HTTPException(
+DbSession = Annotated[Session, Depends(get_db)]
+
+
+def _unauthorized(detail: str) -> HTTPException:
+    return HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate credentials",
+        detail=detail,
         headers={"WWW-Authenticate": "Bearer"},
     )
+
+
+def get_token_from_request(request: Request) -> str:
+    token = request.cookies.get(settings.SESSION_COOKIE_NAME)
+    if not token:
+        authorization = request.headers.get("Authorization") or ""
+        token = authorization if authorization.startswith(BEARER_PREFIX) else ""
+
+    token = token.removeprefix(BEARER_PREFIX)
+    if not token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
+    return token
+
+
+def get_current_user(token: Annotated[str, Depends(get_token_from_request)], db: DbSession) -> User:
     try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-        email: str = payload.get("sub")
-        token_version: int = payload.get("tv")
-        if email is None:
-            raise credentials_exception
-    except JWTError:
-        raise credentials_exception
-        
-    user = db.query(User).filter(User.email == email).first()
+        payload = decode_access_token(token)
+    except JWTError as exc:
+        raise _unauthorized("Could not validate credentials") from exc
+
+    email = payload.get("sub")
+    user = find_user_by_email(db, email) if email else None
     if user is None:
-        raise credentials_exception
-        
+        raise _unauthorized("Could not validate credentials")
+
+    token_version = payload.get("tv")
     if token_version is not None and user.token_version != token_version:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Session expired. Please log in again.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-        
+        raise _unauthorized("Session expired. Please log in again.")
     return user
 
-def get_current_admin(current_user: User = Depends(get_current_user)) -> User:
+
+CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def get_current_admin(current_user: CurrentUser) -> User:
     if current_user.role != "admin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied. Administrator permissions required."
+            detail="Access denied. Administrator permissions required.",
         )
     return current_user
+
+
+CurrentAdmin = Annotated[User, Depends(get_current_admin)]
+
+
+def get_owned_company(company_id: str, current_user: CurrentUser, db: DbSession) -> UserCompany:
+    company = db.query(UserCompany).filter(
+        UserCompany.user_id == current_user.id,
+        UserCompany.platform_company_id == company_id,
+    ).first()
+    if not company:
+        raise HTTPException(status_code=404, detail="Compañía no encontrada")
+    return company
+
+
+OwnedCompany = Annotated[UserCompany, Depends(get_owned_company)]
+
+
+def get_owned_config(current_user: CurrentUser, db: DbSession) -> UserConfig:
+    config = find_user_config(db, current_user.id)
+    if not config:
+        raise HTTPException(status_code=404, detail="Configuración de usuario no encontrada")
+    return config
+
+
+OwnedConfig = Annotated[UserConfig, Depends(get_owned_config)]

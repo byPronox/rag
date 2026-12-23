@@ -1,34 +1,37 @@
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, Numeric, Text, DateTime, UniqueConstraint
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import declarative_base, relationship
 from sqlalchemy.sql import func
-from pgvector.sqlalchemy import Vector
 
 Base = declarative_base()
 
+
 class User(Base):
     __tablename__ = "users"
-    
+
     id = Column(Integer, primary_key=True, index=True)
     email = Column(String(100), unique=True, index=True, nullable=False)
     hashed_password = Column(String(255), nullable=False)
-    role = Column(String(20), default="user") 
+    role = Column(String(20), default="user")
     is_active = Column(Boolean, default=True)
     token_version = Column(Integer, default=1)
     config = relationship("UserConfig", back_populates="user", uselist=False)
     companies = relationship("UserCompany", back_populates="user")
 
+
 class UserConfig(Base):
     __tablename__ = "user_configs"
-    
+
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True)
     system_api_key = Column(String(255), unique=True)
     is_active = Column(Boolean, default=True)
     user = relationship("User", back_populates="config")
 
+
 class UserCompany(Base):
     __tablename__ = "user_companies"
-    
+
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"))
     platform = Column(String(50), default='odoo')
@@ -44,9 +47,10 @@ class UserCompany(Base):
     __table_args__ = (UniqueConstraint('user_id', 'platform', 'platform_company_id', name='_user_platform_company_uc'),)
     user = relationship("User", back_populates="companies")
 
+
 class ProductEmbedding(Base):
     __tablename__ = "product_embeddings"
-    
+
     variant_id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     sku = Column(String(100))
@@ -68,9 +72,10 @@ class ProductEmbedding(Base):
     alternatives = Column(Text)
     embedding = Column(Vector(384))
 
+
 class SearchHistory(Base):
     __tablename__ = "search_history"
-    
+
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"))
     company_id = Column(String(100))
@@ -78,9 +83,10 @@ class SearchHistory(Base):
     query_text = Column(Text)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
+
 class ChatHistory(Base):
     __tablename__ = "chat_history"
-    
+
     id = Column(Integer, primary_key=True, index=True)
     session_id = Column(String(100))
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"))
@@ -90,6 +96,7 @@ class ChatHistory(Base):
     tokens_used = Column(Integer, default=0)
     latency_ms = Column(Integer, default=0)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
 
 class GlobalSetting(Base):
     __tablename__ = "global_settings"
@@ -103,6 +110,7 @@ class GlobalSetting(Base):
     groq_api_key = Column(String(255), nullable=True)
     maintenance_mode = Column(Boolean, default=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
 
 class AIModel(Base):
     __tablename__ = "ai_models"
