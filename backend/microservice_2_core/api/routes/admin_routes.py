@@ -1,13 +1,15 @@
+from typing import Annotated
+
 import requests
-from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import desc, func
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session, selectinload
 
 from api.deps import CurrentAdmin, DbSession, get_current_admin
 from api.routes.auth_routes import register_user
 from config.settings import settings
+from database import analytics
 from database.accounts import change_password, find_platform, find_user_config, rotate_api_key, set_account_active
-from models.schema import AIModel, ChatHistory, GlobalSetting, Platform, SearchHistory, User
+from models.schema import AIModel, GlobalSetting, Platform, User
 from schemas.pydantic_models import (
     AdminUserResponse,
     AIModelResponse,
@@ -17,13 +19,16 @@ from schemas.pydantic_models import (
     PasswordReset,
     PlatformResponse,
     PlatformUpdate,
+    SystemMetricsResponse,
+    SystemOverviewResponse,
+    TimeRange,
     UserCreate,
 )
 from security.session_cookie import set_session_cookie
 
 GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models"
 EXCLUDED_MODEL_KEYWORDS = ("whisper", "tool")
-TOP_RESULTS = 5
+BUCKET_NAMES = {analytics.HOUR: "hour", analytics.DAY: "day", analytics.WEEK: "week"}
 
 router = APIRouter(dependencies=[Depends(get_current_admin)])
 
@@ -218,40 +223,25 @@ def sync_models_with_groq(db: DbSession):
     return {"message": f"Sync completed. {models_added} new models were added."}
 
 
-def _top_queries(db: Session) -> list[dict]:
-    rows = db.query(
-        SearchHistory.query_text,
-        func.count(SearchHistory.id).label("hits"),
-    ).group_by(SearchHistory.query_text).order_by(desc("hits")).limit(TOP_RESULTS).all()
-    return [{"query": query, "hits": hits, "relevance": 95} for query, hits in rows]
-
-
-def _user_activity(db: Session) -> list[dict]:
-    rows = (
-        db.query(
-            User.email,
-            func.count(ChatHistory.id).label("queries"),
-            func.sum(ChatHistory.tokens_used).label("tokens"),
-        )
-        .join(ChatHistory, User.id == ChatHistory.user_id)
-        .filter(ChatHistory.role == "user")
-        .group_by(User.email)
-        .order_by(desc("queries"))
-        .limit(TOP_RESULTS)
-        .all()
-    )
-    return [{"email": email, "queries": queries, "tokens": tokens or 0} for email, queries, tokens in rows]
-
-
-@router.get("/metrics", summary="Consultar las métricas globales de uso")
-def get_dashboard_metrics(db: DbSession):
-    total_tokens = db.query(func.sum(ChatHistory.tokens_used)).scalar() or 0
-    avg_latency_ms = db.query(func.avg(ChatHistory.latency_ms)).scalar() or 0
+@router.get("/metrics", response_model=SystemMetricsResponse, summary="Consultar el uso del sistema en un período")
+def get_system_metrics(
+    db: DbSession,
+    time_range: Annotated[TimeRange, Query(alias="range")] = "7d",
+    utc_offset: Annotated[int, Query(ge=-840, le=840, description="Minutos respecto a UTC")] = 0,
+):
+    period = analytics.build_period(db, time_range, utc_offset)
     return {
-        "total_rag_queries": db.query(ChatHistory).filter(ChatHistory.role == "user").count(),
-        "total_search_queries": db.query(SearchHistory).count(),
-        "total_tokens": total_tokens,
-        "avg_latency_sec": round(avg_latency_ms / 1000, 2),
-        "top_queries": _top_queries(db),
-        "user_activity": _user_activity(db),
+        "range": time_range,
+        "bucket": BUCKET_NAMES[period.bucket],
+        "totals": analytics.usage_totals(db, period),
+        "previous_totals": None if time_range == "all" else analytics.usage_totals(db, period.previous()),
+        "timeline": analytics.usage_timeline(db, period),
+        "top_queries": analytics.top_queries(db, period),
+        "queries_without_results": analytics.top_queries(db, period, only_without_results=True),
+        "tenant_activity": analytics.tenant_activity(db, period),
     }
+
+
+@router.get("/overview", response_model=SystemOverviewResponse, summary="Consultar el estado general del sistema")
+def get_system_overview(db: DbSession):
+    return {**analytics.platform_totals(db), "recent_activity": analytics.recent_activity(db)}

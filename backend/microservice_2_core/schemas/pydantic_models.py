@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field
@@ -81,6 +82,67 @@ class AIModelResponse(BaseModel):
 
 class AIModelUpdate(BaseModel):
     is_active: bool
+
+
+TimeRange = Literal["24h", "7d", "30d", "90d", "all"]
+
+
+class UsageTotals(BaseModel):
+    chats: int
+    conversations: int
+    tokens: int
+    avg_chat_latency_ms: int | None
+    searches: int
+    searches_without_results: int
+    search_success_rate: float | None
+    avg_search_latency_ms: int | None
+
+
+class TimelinePoint(BaseModel):
+    start: datetime
+    chats: int
+    searches: int
+    searches_without_results: int
+
+
+class QueryStats(BaseModel):
+    query: str
+    hits: int
+    similarity: int | None
+
+
+class TenantActivity(BaseModel):
+    email: str
+    chats: int
+    searches: int
+    tokens: int
+
+
+class SystemMetricsResponse(BaseModel):
+    range: TimeRange
+    bucket: Literal["hour", "day", "week"]
+    totals: UsageTotals
+    previous_totals: UsageTotals | None
+    timeline: list[TimelinePoint]
+    top_queries: list[QueryStats]
+    queries_without_results: list[QueryStats]
+    tenant_activity: list[TenantActivity]
+
+
+class ActivityEntry(BaseModel):
+    type: Literal["chat", "search", "sync"]
+    email: str
+    detail: str | None
+    at: datetime
+
+
+class SystemOverviewResponse(BaseModel):
+    active_users: int
+    total_users: int
+    connected_companies: int
+    indexed_products: int
+    active_api_keys: int
+    recent_activity: list[ActivityEntry]
 
 
 class CompanyResponse(BaseModel):

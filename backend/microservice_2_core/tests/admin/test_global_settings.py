@@ -49,32 +49,3 @@ def test_update_global_settings(test_client, mock_db_session, mock_admin_user):
     assert mock_settings.default_llm_model == "llama-3-new"
     assert mock_settings.groq_api_key == "gsk_new_key_123"
     mock_db_session.commit.assert_called_once()
-
-
-def test_get_dashboard_metrics(test_client, mock_db_session, mock_admin_user):
-    test_client.app.dependency_overrides[get_db] = lambda: mock_db_session
-    test_client.app.dependency_overrides[get_current_admin] = lambda: mock_admin_user
-
-    mock_db_session.query.return_value.filter.return_value.count.return_value = 50
-    mock_db_session.query.return_value.count.return_value = 20
-
-    mock_db_session.query.return_value.scalar.side_effect = [15000, 350]
-
-    mock_db_session.query.return_value.group_by.return_value.order_by.return_value.limit.return_value.all.side_effect = [
-        [("price of product x", 15)],
-    ]
-
-    mock_db_session.query.return_value.join.return_value.filter.return_value.group_by.return_value.order_by.return_value.limit.return_value.all.return_value = [
-        ("user@company.com", 30, 8000)
-    ]
-
-    response = test_client.get("/admin/metrics")
-
-    assert response.status_code == 200
-    data = response.json()
-    assert data["total_rag_queries"] == 50
-    assert data["total_search_queries"] == 20
-    assert data["total_tokens"] == 15000
-    assert data["avg_latency_sec"] == 0.35
-    assert data["top_queries"][0]["query"] == "price of product x"
-    assert data["user_activity"][0]["email"] == "user@company.com"

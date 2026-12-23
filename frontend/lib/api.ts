@@ -27,6 +27,7 @@ export const ADMIN_ENDPOINTS = {
   users: `${CORE_API_URL}/api/v1/admin/users`,
   models: `${CORE_API_URL}/api/v1/admin/models`,
   metrics: `${CORE_API_URL}/api/v1/admin/metrics`,
+  overview: `${CORE_API_URL}/api/v1/admin/overview`,
   settings: `${CORE_API_URL}/api/v1/admin/settings`,
   platforms: `${CORE_API_URL}/api/v1/admin/platforms`,
 }
@@ -223,29 +224,73 @@ export async function syncModels(): Promise<{ message: string }> {
 // ADMIN METRICS (Datos Reales)
 // ==========================================
 
-export interface TopQuery {
-  query: string
-  hits: number
-  relevance: number
+export type TimeRange = "24h" | "7d" | "30d" | "90d" | "all"
+
+export interface UsageTotals {
+  chats: number
+  conversations: number
+  tokens: number
+  avg_chat_latency_ms: number | null
+  searches: number
+  searches_without_results: number
+  search_success_rate: number | null
+  avg_search_latency_ms: number | null
 }
 
-export interface UserActivity {
+export interface TimelinePoint {
+  start: string
+  chats: number
+  searches: number
+  searches_without_results: number
+}
+
+export interface QueryStats {
+  query: string
+  hits: number
+  similarity: number | null
+}
+
+export interface TenantActivity {
   email: string
-  queries: number
+  chats: number
+  searches: number
   tokens: number
 }
 
 export interface SystemMetrics {
-  total_rag_queries: number
-  total_search_queries: number
-  total_tokens: number
-  avg_latency_sec: number
-  top_queries: TopQuery[]
-  user_activity: UserActivity[]
+  range: TimeRange
+  bucket: "hour" | "day" | "week"
+  totals: UsageTotals
+  previous_totals: UsageTotals | null
+  timeline: TimelinePoint[]
+  top_queries: QueryStats[]
+  queries_without_results: QueryStats[]
+  tenant_activity: TenantActivity[]
 }
 
-export async function getSystemMetrics(): Promise<SystemMetrics> {
-  return apiGet<SystemMetrics>(ADMIN_ENDPOINTS.metrics)
+export async function getSystemMetrics(range: TimeRange): Promise<SystemMetrics> {
+  const utcOffset = -new Date().getTimezoneOffset()
+  return apiGet<SystemMetrics>(`${ADMIN_ENDPOINTS.metrics}?range=${range}&utc_offset=${utcOffset}`)
+}
+
+export interface ActivityEntry {
+  type: "chat" | "search" | "sync"
+  email: string
+  detail: string | null
+  at: string
+}
+
+export interface SystemOverview {
+  active_users: number
+  total_users: number
+  connected_companies: number
+  indexed_products: number
+  active_api_keys: number
+  recent_activity: ActivityEntry[]
+}
+
+export async function getSystemOverview(): Promise<SystemOverview> {
+  return apiGet<SystemOverview>(ADMIN_ENDPOINTS.overview)
 }
 
 // ==========================================

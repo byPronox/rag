@@ -1,5 +1,16 @@
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import declarative_base, relationship
 from sqlalchemy.sql import false, func
 
@@ -47,7 +58,7 @@ class UserCompany(Base):
     platform = Column(String(50), default='odoo')
     platform_company_id = Column(String(100), nullable=False)
     company_name = Column(String(255), nullable=False)
-    selected_embedding_model = Column(String(100), ForeignKey("ai_models.id", ondelete="SET DEFAULT"), default="all-MiniLM-L6-v2")
+    selected_embedding_model = Column(String(100), ForeignKey("ai_models.id", ondelete="SET DEFAULT"), default="paraphrase-multilingual-MiniLM-L12-v2")
     selected_llm_model = Column(String(100), ForeignKey("ai_models.id", ondelete="SET DEFAULT"), default="llama3-8b-8192")
     welcome_message = Column(Text, default="Hello! How can I help you today?")
     system_prompt = Column(Text, default="You are an expert sales assistant...")
@@ -83,6 +94,15 @@ class ProductEmbedding(Base):
     embedding = Column(Vector(384))
 
 
+class ProductSyncVersion(Base):
+    __tablename__ = "product_sync_versions"
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    variant_id = Column(Integer, primary_key=True)
+    source_ts = Column(BigInteger, nullable=False)
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
 class SearchHistory(Base):
     __tablename__ = "search_history"
 
@@ -91,6 +111,9 @@ class SearchHistory(Base):
     company_id = Column(String(100))
     session_id = Column(String(100))
     query_text = Column(Text)
+    results_count = Column(Integer)
+    top_score = Column(Numeric(6, 4))
+    latency_ms = Column(Integer)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -113,7 +136,7 @@ class GlobalSetting(Base):
 
     id = Column(Integer, primary_key=True, index=True, default=1)
     default_llm_model = Column(String(50), default="llama3-8b-8192")
-    default_embedding_model = Column(String(50), default="all-MiniLM-L6-v2")
+    default_embedding_model = Column(String(50), default="paraphrase-multilingual-MiniLM-L12-v2")
     default_welcome_message = Column(Text, default="Hello! How can I help you today?")
     default_system_prompt = Column(Text, default="You are an expert sales assistant...")
     supreme_system_prompt = Column(Text, default="You are an expert sales assistant. CRITICAL RULES: 1. ONLY use the AVAILABLE CATALOG. 2. NEVER guess prices or stock. 3. If the product is not in context, apologize and decline.")

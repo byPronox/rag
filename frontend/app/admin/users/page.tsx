@@ -1,20 +1,10 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog"
 import {
   Select,
   SelectContent,
@@ -23,140 +13,11 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Search, Plus } from "lucide-react"
-import { useAuth } from "@/lib/auth-context"
-import { UserActionsMenu } from "@/components/admin/user-actions-menu"
-import { getUsers, createUser, getPlatforms, type AdminUser, type Platform } from "@/lib/api"
-
-function AddUserDialog({ onUserAdded }: { onUserAdded: () => void }) {
-  const [open, setOpen] = useState(false)
-  const [email, setEmail] = useState("")
-  const [password, setPassword] = useState("")
-  const [role, setRole] = useState("user")
-  const [platforms, setPlatforms] = useState<Platform[]>([])
-  const [platform, setPlatform] = useState("")
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState("")
-
-  useEffect(() => {
-    if (!open) return
-    setEmail("")
-    setPassword("")
-    setRole("user")
-    setError("")
-    getPlatforms()
-      .then((data) => {
-        const available = data.filter((p) => p.is_active)
-        setPlatforms(available)
-        setPlatform((available.find((p) => p.is_default) ?? available[0])?.id ?? "")
-      })
-      .catch((err: Error) => setError(err.message))
-  }, [open])
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setLoading(true)
-    setError("")
-
-    try {
-      await createUser({ email, password, role, platform: role === "user" && platform ? platform : undefined })
-      setOpen(false)
-      onUserAdded()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create user")
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button className="gap-2">
-          <Plus className="h-4 w-4" />
-          Add User
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Add New User</DialogTitle>
-          <DialogDescription>
-            Create a new account manually.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {error && <div className="text-sm text-red-500 bg-red-100 p-2 rounded">{error}</div>}
-          <div className="space-y-2">
-            <Label htmlFor="email">Email</Label>
-            <Input
-              id="email"
-              type="email"
-              placeholder="user@example.com"
-              autoComplete="off"
-              maxLength={100}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="password">Password</Label>
-            <Input
-              id="password"
-              type="password"
-              placeholder="At least 8 characters"
-              autoComplete="new-password"
-              minLength={8}
-              maxLength={72}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="role">Role</Label>
-              <Select value={role} onValueChange={setRole}>
-                <SelectTrigger id="role" className="w-full">
-                  <SelectValue placeholder="Select role" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="user">User</SelectItem>
-                  <SelectItem value="admin">Admin</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            {role === "user" && (
-              <div className="space-y-2">
-                <Label htmlFor="platform">Platform</Label>
-                <Select value={platform} onValueChange={(value) => value && setPlatform(value)}>
-                  <SelectTrigger id="platform" className="w-full">
-                    <SelectValue placeholder="Select platform" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {platforms.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={loading}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={loading}>
-              {loading ? "Creating..." : "Create User"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
+import { AddUserDialog } from "@/components/admin/add-user-dialog"
+import { UsersTable } from "@/components/admin/users-table"
+import { getUsers, type AdminUser } from "@/lib/api"
 
 export default function UsersPage() {
-  const { user: currentUser } = useAuth()
   const [users, setUsers] = useState<AdminUser[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
@@ -225,7 +86,12 @@ export default function UsersPage() {
             Manage your tenants and system administrators.
           </p>
         </div>
-        <AddUserDialog onUserAdded={fetchUsers} />
+        <AddUserDialog onUserAdded={fetchUsers}>
+          <Button className="gap-2">
+            <Plus className="h-4 w-4" />
+            Add User
+          </Button>
+        </AddUserDialog>
       </div>
 
       {error && (
@@ -301,77 +167,7 @@ export default function UsersPage() {
           <CardTitle>Users ({filteredUsers.length})</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="bg-muted/50 border-y border-border">
-                <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                    User
-                  </th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                    Role
-                  </th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap">
-                    LLM Model
-                  </th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                    Platform
-                  </th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                    Status
-                  </th>
-                  <th className="px-4 py-3 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {filteredUsers.map((user) => (
-                  <tr key={user.id} className="hover:bg-muted/50 transition-colors">
-                    <td className="px-6 py-4">
-                      <div className="font-medium text-foreground">{user.email}</div>
-                    </td>
-                    <td className="px-4 py-4">
-                      <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                          user.role === "admin"
-                            ? "bg-primary/10 text-primary"
-                            : "bg-muted text-muted-foreground"
-                        }`}
-                      >
-                        {user.role === "admin" ? "Admin" : "User"}
-                      </span>
-                    </td>
-                    <td className="px-4 py-4 text-sm text-foreground whitespace-nowrap">
-                      {user.llm_models.length > 0
-                        ? user.llm_models.map((model) => <div key={model}>{model}</div>)
-                        : "—"}
-                    </td>
-                    <td className="px-4 py-4 whitespace-nowrap">
-                      <div className="text-sm text-foreground">{user.platform ?? "—"}</div>
-                      {user.platform && (
-                        <div className="text-xs text-muted-foreground">
-                          {user.connected_companies} {user.connected_companies === 1 ? "company" : "companies"}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-4">
-                      <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                          user.is_active ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"
-                        }`}
-                      >
-                        {user.is_active ? "Active" : "Inactive"}
-                      </span>
-                    </td>
-                    <td className="px-4 py-4 text-right">
-                      <UserActionsMenu user={user} isSelf={user.id === currentUser?.id} onChanged={fetchUsers} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <UsersTable users={filteredUsers} onChanged={fetchUsers} />
           {filteredUsers.length === 0 && (
             <div className="text-center py-12 text-muted-foreground">
               No users found matching your criteria.

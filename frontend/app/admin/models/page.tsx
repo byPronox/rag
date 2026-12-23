@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Brain, Sparkles, Settings2, RefreshCw } from "lucide-react"
+import { Brain, Sparkles, RefreshCw } from "lucide-react"
 import { Spinner } from "@/components/ui/spinner"
 import { Skeleton } from "@/components/ui/skeleton"
 import { getModels, updateModel, syncModels, AIModel } from "@/lib/api"
@@ -56,9 +56,6 @@ function ModelCard({ model, onToggle }: { model: AIModel; onToggle: (model: AIMo
                 onCheckedChange={handleToggle}
               />
             )}
-            <Button variant="ghost" size="icon" disabled>
-              <Settings2 className="h-4 w-4" />
-            </Button>
           </div>
         </div>
       </CardContent>
@@ -106,14 +103,17 @@ export default function ModelsPage() {
       await syncModels() 
       await fetchModels()
     } catch (error) {
-      alert("Error sincronizando modelos con Groq.")
+      alert(error instanceof Error ? error.message : "Failed to sync the models with Groq.")
     } finally {
       setIsSyncing(false)
     }
   }
 
-  const llmModels = models.filter((m) => m.type === "llm")
-  const embeddingModels = models.filter((m) => m.type === "embedding")
+  const sortedModels = [...models].sort(
+    (a, b) => Number(b.is_active) - Number(a.is_active) || a.name.localeCompare(b.name),
+  )
+  const llmModels = sortedModels.filter((m) => m.type === "llm")
+  const embeddingModels = sortedModels.filter((m) => m.type === "embedding")
 
   if (isLoading) {
     return (

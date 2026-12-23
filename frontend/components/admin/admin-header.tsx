@@ -1,7 +1,6 @@
 "use client"
 
-import { Bell, HelpCircle, Search, Menu } from "lucide-react"
-import { Input } from "@/components/ui/input"
+import { Menu } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { useAuth } from "@/lib/auth-context"
@@ -36,17 +35,6 @@ export function AdminHeader({ title = "RAG Intelligence Admin", onMenuClick }: A
       </div>
 
       <div className="flex items-center gap-2">
-        {/* Notifications */}
-        <Button variant="ghost" size="icon" className="relative">
-          <Bell className="h-5 w-5 text-muted-foreground" />
-          <span className="absolute top-2 right-2 w-2 h-2 bg-primary rounded-full" />
-        </Button>
-
-        {/* Help */}
-        <Button variant="ghost" size="icon">
-          <HelpCircle className="h-5 w-5 text-muted-foreground" />
-        </Button>
-
         {/* Avatar */}
         <Avatar className="h-8 w-8 border border-border">
           <AvatarFallback className="bg-primary text-primary-foreground text-xs font-medium">
