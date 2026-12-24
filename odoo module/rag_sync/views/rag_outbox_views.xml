@@ -10,6 +10,7 @@
                 <field name="variant_id"/>
                 <field name="attempts"/>
                 <field name="write_date" string="Last attempt"/>
+                <field name="failed"/>
                 <field name="last_error"/>
             </tree>
         </field>
@@ -26,6 +27,7 @@
                             <field name="action"/>
                             <field name="variant_id"/>
                             <field name="attempts"/>
+                            <field name="failed"/>
                         </group>
                         <group>
                             <field name="create_date"/>

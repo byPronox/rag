@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react"
 import {
   Bot, MessageSquare, Sparkles, Store, User as UserIcon, Send, X, Lock,
-  ArrowLeft, ChevronRight, ExternalLink, ShoppingBag, CheckCircle2, XCircle, SquarePen, Reply,
+  ArrowLeft, ChevronRight, ExternalLink, ShoppingBag, CheckCircle2, XCircle, SquarePen, Reply, ArrowDown,
 } from "lucide-react"
 import { useAuth } from "@/lib/auth-context"
 import { useCompany } from "@/lib/company-context"
@@ -27,9 +27,11 @@ interface Message {
 const LABELS = {
   es: { viewProduct: "Ver producto", back: "Volver", inStock: "Disponible", outOfStock: "Agotado", newChat: "Nuevo chat",
         reply: "Responder", ask: "Preguntar", cancel: "Cancelar", askAbout: "Pregunta por este producto...",
+        scrollDown: "Ir al final",
         connectionError: "No pude conectarme con el asistente. Intenta de nuevo en un momento." },
   en: { viewProduct: "View product", back: "Back", inStock: "In stock", outOfStock: "Out of stock", newChat: "New chat",
         reply: "Reply", ask: "Ask", cancel: "Cancel", askAbout: "Ask about this product...",
+        scrollDown: "Scroll to bottom",
         connectionError: "I couldn't reach the assistant. Please try again in a moment." },
 }
 
@@ -62,6 +64,9 @@ function readStorage<T>(key: string): T | null {
     return null
   }
 }
+
+// Distancia al final (px) desde la que aparece el botón para bajar
+const NEAR_BOTTOM = 80
 
 const createSessionId = () => `web_demo_${Date.now()}`
 
@@ -193,7 +198,9 @@ export function ChatWidget() {
   const sessionIdRef = useRef(createSessionId())
   const inputRef = useRef<HTMLInputElement>(null)
   const [labels, setLabels] = useState(LABELS.en)
-  const messagesEndRef = useRef<HTMLDivElement>(null)
+  const messagesRef = useRef<HTMLDivElement>(null)
+  const scrollTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const [showScrollDown, setShowScrollDown] = useState(false)
 
   const [config, setConfig] = useState({
     color: "#8b5cf6",
@@ -202,6 +209,21 @@ export function ChatWidget() {
   })
 
   useEffect(() => setLabels(getLabels()), [])
+
+  const scrollToBottom = (behavior: ScrollBehavior) => {
+    messagesRef.current?.scrollTo({ top: messagesRef.current.scrollHeight, behavior })
+  }
+
+  // Se espera a que termine el desplazamiento para que el botón no parpadee al llegar un mensaje
+  const handleScroll = () => {
+    const isFar = () => {
+      const area = messagesRef.current
+      return !!area && area.scrollHeight - area.scrollTop - area.clientHeight > NEAR_BOTTOM
+    }
+    clearTimeout(scrollTimer.current)
+    if (isFar()) scrollTimer.current = setTimeout(() => setShowScrollDown(isFar()), 150)
+    else setShowScrollDown(false)
+  }
 
   useEffect(() => {
     let isCurrent = true
@@ -253,8 +275,14 @@ export function ChatWidget() {
   }, [messages, loadedCompanyId, activeCompany, isAuthenticated])
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
+    scrollToBottom("smooth")
   }, [messages, isTyping])
+
+  // Al abrir el chat se ve lo último de la conversación
+  useEffect(() => {
+    if (isOpen) scrollToBottom("auto")
+    return () => clearTimeout(scrollTimer.current)
+  }, [isOpen])
 
   const SelectedIcon = ICONS[config.icon as keyof typeof ICONS] || Bot
 
@@ -356,41 +384,53 @@ export function ChatWidget() {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-muted/10">
-            {messages.map(msg => {
-              const hasProducts = !msg.isUser && !!msg.products?.length
-              return (
-                <div key={msg.id} className={`flex gap-3 ${msg.isUser ? 'flex-row-reverse' : ''}`}>
-                  <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-white" style={{ backgroundColor: config.color }}>
-                    {msg.isUser ? <UserIcon className="w-4 h-4" /> : <SelectedIcon className="w-4 h-4" />}
+          <div className="relative flex-1 min-h-0">
+            <div ref={messagesRef} onScroll={handleScroll} className="h-full overflow-y-auto p-4 space-y-4 bg-muted/10">
+              {messages.map(msg => {
+                const hasProducts = !msg.isUser && !!msg.products?.length
+                return (
+                  <div key={msg.id} className={`flex gap-3 ${msg.isUser ? 'flex-row-reverse' : ''}`}>
+                    <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-white" style={{ backgroundColor: config.color }}>
+                      {msg.isUser ? <UserIcon className="w-4 h-4" /> : <SelectedIcon className="w-4 h-4" />}
+                    </div>
+                    <div className={`px-4 py-2 text-sm shadow-sm whitespace-pre-line ${hasProducts ? 'flex-1 min-w-0' : 'max-w-[75%]'} ${msg.isUser ? 'text-white rounded-2xl rounded-tr-sm' : 'bg-background border border-border text-foreground rounded-2xl rounded-tl-sm'}`} style={msg.isUser ? { backgroundColor: config.color } : {}}>
+                      {msg.quote && (
+                        <div className="flex items-center gap-2 mb-1.5 -mx-1.5 p-1.5 rounded-lg bg-white/20 border-l-2 border-white/80 text-xs">
+                          <Reply className="w-3.5 h-3.5 flex-shrink-0" />
+                          <span className="line-clamp-2">{msg.quote.name}</span>
+                        </div>
+                      )}
+                      {msg.text}
+                      {hasProducts && (
+                        <ProductList products={msg.products!} color={config.color} onSelect={setSelectedProduct} onReply={replyToProduct} labels={labels} />
+                      )}
+                      {hasProducts && msg.after}
+                    </div>
                   </div>
-                  <div className={`px-4 py-2 text-sm shadow-sm whitespace-pre-line ${hasProducts ? 'flex-1 min-w-0' : 'max-w-[75%]'} ${msg.isUser ? 'text-white rounded-2xl rounded-tr-sm' : 'bg-background border border-border text-foreground rounded-2xl rounded-tl-sm'}`} style={msg.isUser ? { backgroundColor: config.color } : {}}>
-                    {msg.quote && (
-                      <div className="flex items-center gap-2 mb-1.5 -mx-1.5 p-1.5 rounded-lg bg-white/20 border-l-2 border-white/80 text-xs">
-                        <Reply className="w-3.5 h-3.5 flex-shrink-0" />
-                        <span className="line-clamp-2">{msg.quote.name}</span>
-                      </div>
-                    )}
-                    {msg.text}
-                    {hasProducts && (
-                      <ProductList products={msg.products!} color={config.color} onSelect={setSelectedProduct} onReply={replyToProduct} labels={labels} />
-                    )}
-                    {hasProducts && msg.after}
+                )
+              })}
+              {isTyping && (
+                <div className="flex gap-3">
+                  <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-white" style={{ backgroundColor: config.color }}><SelectedIcon className="w-4 h-4" /></div>
+                  <div className="bg-background border border-border px-4 py-3 rounded-2xl rounded-tl-sm flex gap-1">
+                    <div className="w-1.5 h-1.5 bg-muted-foreground/50 rounded-full animate-bounce" />
+                    <div className="w-1.5 h-1.5 bg-muted-foreground/50 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }} />
+                    <div className="w-1.5 h-1.5 bg-muted-foreground/50 rounded-full animate-bounce" style={{ animationDelay: '0.4s' }} />
                   </div>
                 </div>
-              )
-            })}
-            {isTyping && (
-              <div className="flex gap-3">
-                <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-white" style={{ backgroundColor: config.color }}><SelectedIcon className="w-4 h-4" /></div>
-                <div className="bg-background border border-border px-4 py-3 rounded-2xl rounded-tl-sm flex gap-1">
-                  <div className="w-1.5 h-1.5 bg-muted-foreground/50 rounded-full animate-bounce" />
-                  <div className="w-1.5 h-1.5 bg-muted-foreground/50 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }} />
-                  <div className="w-1.5 h-1.5 bg-muted-foreground/50 rounded-full animate-bounce" style={{ animationDelay: '0.4s' }} />
-                </div>
-              </div>
+              )}
+            </div>
+            {showScrollDown && (
+              <button
+                onClick={() => scrollToBottom("smooth")}
+                title={labels.scrollDown}
+                aria-label={labels.scrollDown}
+                className="absolute bottom-3 right-4 w-9 h-9 rounded-full bg-background border border-border shadow-md flex items-center justify-center hover:bg-muted transition-colors animate-in fade-in zoom-in-95"
+                style={{ color: config.color }}
+              >
+                <ArrowDown className="w-4 h-4" />
+              </button>
             )}
-            <div ref={messagesEndRef} />
           </div>
 
           <div className="p-3 border-t border-border bg-background">

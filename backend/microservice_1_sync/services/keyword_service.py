@@ -1,10 +1,11 @@
-"""Generación de palabras clave de búsqueda con el LLM de Groq (document expansion).
-Se piden varios productos por llamada para gastar pocas peticiones del plan gratuito."""
 import json
 import logging
 import re
 
-from groq import Groq, RateLimitError
+from groq import (
+    APIConnectionError, AuthenticationError, Groq, InternalServerError, NotFoundError, PermissionDeniedError,
+    RateLimitError,
+)
 
 from config.settings import Config
 
@@ -38,45 +39,50 @@ Products:
 {products}"""
 
 
-class KeywordsRateLimited(Exception):
-    """Groq respondió 429: hay que esperar al siguiente ciclo (no cuenta como intento fallido)."""
+_PROVIDER_ERRORS = (
+    APIConnectionError, AuthenticationError, InternalServerError, NotFoundError, PermissionDeniedError,
+)
 
 
-class KeywordsUnavailable(Exception):
-    """El LLM no respondió o devolvió algo que no se pudo interpretar."""
+class ProviderUnavailable(Exception):
+    pass
+
+
+class RateLimited(ProviderUnavailable):
+    pass
+
+
+class InvalidAnswer(Exception):
+    pass
 
 
 def clean_keywords(raw, product_name, limit=None):
-    """Normaliza y filtra: sin duplicados, sin el propio nombre, frases cortas, máximo `limit`."""
     limit = limit or Config.KEYWORDS_MAX_PER_PRODUCT
-    seen, result = set(), []
     name = (product_name or "").strip().lower()
+    keywords = {}
     for item in raw if isinstance(raw, list) else []:
         if not isinstance(item, str):
             continue
-        kw = re.sub(r"\s+", " ", item.strip().lower().strip(".,;:\"'"))
-        if not kw or len(kw) > 40 or len(kw.split()) > 4 or kw.isdigit() or kw in seen or kw == name:
-            continue
-        seen.add(kw)
-        result.append(kw)
-    return result[:limit]
+        keyword = re.sub(r"\s+", " ", item.strip().lower().strip(".,;:\"'"))
+        if keyword and keyword != name and not keyword.isdigit() and len(keyword) <= 40 and len(keyword.split()) <= 4:
+            keywords[keyword] = True
+    return list(keywords)[:limit]
 
 
 def _format_products(products):
-    lines = []
-    for i, p in enumerate(products):
-        lines.append(json.dumps({"id": str(i), "name": p["name"], "category": p.get("category") or "",
-                                 "description": p.get("description") or ""}, ensure_ascii=False))
-    return "\n".join(lines)
+    return "\n".join(json.dumps({
+        "id": str(index),
+        "name": product["name"],
+        "category": product.get("category") or "",
+        "description": product.get("description") or "",
+    }, ensure_ascii=False) for index, product in enumerate(products))
 
 
-def generate_keywords_batch(products, api_key):
-    """products: [{name, category, description}]. Devuelve {índice: [keywords]} solo para los que el
-    modelo respondió. Lanza KeywordsRateLimited o KeywordsUnavailable."""
+def _ask_llm(products, api_key):
     client = Groq(api_key=api_key, timeout=Config.KEYWORDS_TIMEOUT_SECONDS, max_retries=0)
-    kwargs = {}
+    options = {}
     if Config.KEYWORDS_LLM_MODEL.startswith("openai/gpt-oss"):
-        kwargs["extra_body"] = {"reasoning_effort": "low", "include_reasoning": False}
+        options["extra_body"] = {"reasoning_effort": "low", "include_reasoning": False}
     try:
         completion = client.chat.completions.create(
             model=Config.KEYWORDS_LLM_MODEL,
@@ -84,26 +90,26 @@ def generate_keywords_batch(products, api_key):
             max_tokens=400 * len(products) + 200,
             response_format={"type": "json_object"},
             messages=[{"role": "user", "content": PROMPT.format(products=_format_products(products))}],
-            **kwargs,
+            **options,
         )
-    except RateLimitError as exc:
-        raise KeywordsRateLimited(str(exc)) from exc
-    except Exception as exc:  # pylint: disable=broad-except
-        raise KeywordsUnavailable(f"{type(exc).__name__}: {exc}") from exc
+        return json.loads(completion.choices[0].message.content or "{}").get("products")
+    except RateLimitError as error:
+        raise RateLimited(str(error)) from error
+    except _PROVIDER_ERRORS as error:
+        raise ProviderUnavailable(f"{type(error).__name__}: {error}") from error
+    except Exception as error:  # pylint: disable=broad-except
+        raise InvalidAnswer(f"{type(error).__name__}: {error}") from error
 
-    try:
-        items = json.loads(completion.choices[0].message.content or "{}").get("products") or []
-    except (ValueError, AttributeError) as exc:
-        raise KeywordsUnavailable(f"Invalid JSON from LLM: {exc}") from exc
 
+def generate_keywords_batch(products, api_key):
+    items = _ask_llm(products, api_key)
     result = {}
     for item in items if isinstance(items, list) else []:
-        if not isinstance(item, dict) or not str(item.get("id", "")).isdigit():
+        index = str(item.get("id", "")) if isinstance(item, dict) else ""
+        if not index.isdigit() or int(index) >= len(products):
             continue
-        index = int(item["id"])
-        if 0 <= index < len(products):
-            merged = [kw for key in ("synonyms_es", "synonyms_en", "uses") for kw in (item.get(key) or [])]
-            keywords = clean_keywords(merged, products[index]["name"])
-            if keywords:
-                result[index] = keywords
+        suggestions = [keyword for key in ("synonyms_es", "synonyms_en", "uses") for keyword in (item.get(key) or [])]
+        keywords = clean_keywords(suggestions, products[int(index)]["name"])
+        if keywords:
+            result[int(index)] = keywords
     return result

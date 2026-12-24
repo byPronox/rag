@@ -24,6 +24,9 @@
                         <setting string="Public Base URL" help="Your Ngrok or Production URL for serving images and receiving sync errors">
                             <field name="rag_public_base_url"/>
                         </setting>
+                        <setting string="Catalog Language" help="Language of the names and descriptions sent to the AI. Leave it empty to use the default language of the website.">
+                            <field name="rag_lang"/>
+                        </setting>
                         <setting string="Test Connection" help="Checks that RabbitMQ accepts the connection and that the queue exists.">
                             <button name="action_rag_test_connection" type="object"
                                     string="Test connection" class="btn-secondary" icon="fa-plug"/>

@@ -42,9 +42,11 @@
     const labels = lang.startsWith('es')
         ? { viewProduct: 'Ver producto', back: 'Volver', inStock: 'Disponible', outOfStock: 'Agotado', newChat: 'Nuevo chat',
             reply: 'Responder', ask: 'Preguntar', cancel: 'Cancelar', askAbout: 'Pregunta por este producto...',
+            scrollDown: 'Ir al final',
             error: 'No pude conectarme con el asistente. Intenta de nuevo en un momento.' }
         : { viewProduct: 'View product', back: 'Back', inStock: 'In stock', outOfStock: 'Out of stock', newChat: 'New chat',
             reply: 'Reply', ask: 'Ask', cancel: 'Cancel', askAbout: 'Ask about this product...',
+            scrollDown: 'Scroll to bottom',
             error: "I couldn't reach the assistant. Please try again in a moment." };
 
     // Valores por defecto
@@ -64,6 +66,7 @@
         NewChat: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></svg>`,
         Reply: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 18v-2a4 4 0 0 0-4-4H4"/><path d="m9 17-5-5 5-5"/></svg>`,
         ChevronRight: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`,
+        ArrowDown: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>`,
         ArrowLeft: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>`,
         External: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>`,
         Bag: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>`
@@ -111,7 +114,12 @@
         #rag-chat-close svg, #rag-chat-new svg, .rag-detail-close svg { width: 20px; height: 20px; }
 
         /* Área de Mensajes */
-        #rag-chat-messages { flex: 1; padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; background: #ffffff; scroll-behavior: smooth; }
+        #rag-chat-body { position: relative; flex: 1; min-height: 0; display: flex; }
+        #rag-scroll-down { position: absolute; bottom: 12px; right: 16px; width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 1px solid #e5e7eb; background: #ffffff; color: ${color}; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 8px rgba(0,0,0,0.15); transition: background 0.15s; }
+        #rag-scroll-down[hidden] { display: none; }
+        #rag-scroll-down:hover { background: #f3f4f6; }
+        #rag-scroll-down svg { width: 16px; height: 16px; }
+        #rag-chat-messages { flex: 1; min-width: 0; padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; background: #ffffff; scroll-behavior: smooth; }
 
         /* Layout de cada mensaje (Avatar + Burbuja) */
         .rag-msg-row { display: flex; gap: 12px; max-width: 100%; }
@@ -225,7 +233,10 @@
                     <button id="rag-chat-close" aria-label="Close chat">${icons.Close}</button>
                 </div>
             </div>
-            <div id="rag-chat-messages"></div>
+            <div id="rag-chat-body">
+                <div id="rag-chat-messages"></div>
+                <button id="rag-scroll-down" title="${labels.scrollDown}" aria-label="${labels.scrollDown}" hidden>${icons.ArrowDown}</button>
+            </div>
             <div id="rag-quote-bar" hidden></div>
             <div id="rag-chat-input-container">
                 <input type="text" id="rag-chat-input" placeholder="Type your message..." maxlength="1000">
@@ -244,8 +255,22 @@
     const sendBtn = document.getElementById('rag-chat-send');
     const input = document.getElementById('rag-chat-input');
     const messages = document.getElementById('rag-chat-messages');
+    const scrollDownBtn = document.getElementById('rag-scroll-down');
     const quoteBar = document.getElementById('rag-quote-bar');
     const placeholder = input.placeholder;
+
+    // Botón para bajar: aparece al alejarse del final. Se espera a que termine el desplazamiento
+    // para que no parpadee al llegar un mensaje
+    const NEAR_BOTTOM = 80;
+    let scrollTimer;
+    const scrollToBottom = (behavior = 'smooth') => messages.scrollTo({ top: messages.scrollHeight, behavior: behavior });
+    const isFarFromBottom = () => messages.scrollHeight - messages.scrollTop - messages.clientHeight > NEAR_BOTTOM;
+    messages.addEventListener('scroll', () => {
+        clearTimeout(scrollTimer);
+        if (isFarFromBottom()) scrollTimer = setTimeout(() => { scrollDownBtn.hidden = !isFarFromBottom(); }, 150);
+        else scrollDownBtn.hidden = true;
+    });
+    scrollDownBtn.onclick = () => scrollToBottom();
 
     // Lógica de apertura/cierre
     let isOpen = false;
@@ -253,6 +278,7 @@
         isOpen = !isOpen;
         if (isOpen) {
             win.style.display = 'flex';
+            scrollToBottom('instant');
             setTimeout(() => { win.style.opacity = '1'; win.style.transform = 'scale(1)'; }, 10);
             btn.style.display = 'none';
             input.focus();
@@ -448,7 +474,7 @@
         row.appendChild(avatar);
         row.appendChild(bubble);
         messages.appendChild(row);
-        messages.scrollTop = messages.scrollHeight;
+        scrollToBottom();
         if (isUser) newChatBtn.hidden = false;
 
         if (persist) {
@@ -511,7 +537,7 @@
             </div>
         `;
         messages.appendChild(typingRow);
-        messages.scrollTop = messages.scrollHeight;
+        scrollToBottom();
 
         try {
             // AQUÍ SE INYECTA EL COMPANY_ID PARA QUE EL RAG SEPA EN QUÉ CATÁLOGO BUSCAR

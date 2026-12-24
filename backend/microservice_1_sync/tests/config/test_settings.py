@@ -32,3 +32,10 @@ def test_colas_derivadas_del_nombre_principal():
         reload(config.settings)
         assert config.settings.Config.RETRY_QUEUE_NAME == "cola_x.retry"
         assert config.settings.Config.PARKING_QUEUE_NAME == "cola_x.parking"
+
+
+def test_regression_default_text_version_uses_keywords():
+    env = {key: value for key, value in os.environ.items() if key != "EMBED_TEXT_VERSION"}
+    with patch.dict(os.environ, env, clear=True):
+        reload(config.settings)
+        assert config.settings.Config.EMBED_TEXT_VERSION == "v4"

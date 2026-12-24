@@ -1,23 +1,50 @@
-from unittest.mock import patch
-from database.connection import get_db_connection
+import psycopg2
+import pytest
 
-@patch('database.connection.register_vector')
-@patch('database.connection.psycopg2.connect')
-def test_get_db_connection(mock_connect, mock_register_vector):
-    # Act
-    conn = get_db_connection()
-    
-    # Assert
-    mock_connect.assert_called_once()
-    mock_register_vector.assert_called_once_with(mock_connect.return_value)
-    assert conn == mock_connect.return_value
+from database.connection import get_db_connection, new_db_connection, reset_db_connection, transaction
 
 
-@patch('database.connection.register_vector')
-@patch('database.connection.psycopg2.connect')
-def test_new_db_connection_es_independiente(mock_connect, mock_register_vector):
-    from database.connection import new_db_connection
-    first, second = new_db_connection(), new_db_connection()
-    assert mock_connect.call_count == 2
-    assert first == second == mock_connect.return_value
-    assert mock_register_vector.call_count == 2
+def test_worker_reuses_one_connection(db):
+    assert get_db_connection() is get_db_connection()
+    db.connect.assert_called_once()
+    db.closed = True
+    get_db_connection()
+    assert db.connect.call_count == 2
+
+
+def test_enrichment_uses_its_own_connection(db):
+    get_db_connection()
+    new_db_connection()
+    assert db.connect.call_count == 2
+
+
+def test_reset_opens_a_new_connection_even_if_closing_fails(db):
+    get_db_connection()
+    db.close.side_effect = psycopg2.InterfaceError("already closed")
+    reset_db_connection()
+    get_db_connection()
+    assert db.connect.call_count == 2
+
+
+def test_transaction_commits(db):
+    with transaction() as cur:
+        assert cur is db.cur
+    db.commit.assert_called_once()
+    db.rollback.assert_not_called()
+
+
+def test_transaction_rolls_back_on_error(db):
+    with pytest.raises(ValueError):
+        with transaction():
+            raise ValueError("boom")
+    db.rollback.assert_called_once()
+    db.commit.assert_not_called()
+
+
+def test_lost_connection_is_discarded(db):
+    db.rollback.side_effect = psycopg2.InterfaceError("connection lost")
+    with pytest.raises(ValueError):
+        with transaction():
+            raise ValueError("boom")
+    get_db_connection()
+    assert db.connect.call_count == 2

@@ -1,14 +1,21 @@
-"""Contrato de mensajes Odoo -> MS1. Un mensaje inválido es un error permanente (va a parking)."""
-from typing import Any, List, Literal, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-MAX_PRICE = 99_999_999.99   # NUMERIC(10, 2)
-MAX_TAX = 999.99            # NUMERIC(5, 2)
+GLOBAL_COMPANY_ID = "global"
+MAX_ID = 2_147_483_647
+MAX_PRICE = 99_999_999.99
+MAX_TAX = 999.99
+
+_NO_COMPANY = {"", "none", "false"}
 
 
-class PayloadError(ValueError):
-    """El mensaje no cumple el contrato."""
+class PermanentError(Exception):
+    pass
+
+
+class PayloadError(PermanentError):
+    pass
 
 
 class _BasePayload(BaseModel):
@@ -16,16 +23,17 @@ class _BasePayload(BaseModel):
     api_key: Optional[str] = None
     webhook_url: Optional[str] = None
     event_ts: Optional[int] = Field(default=None, gt=0)
+    saved_at: Optional[int] = Field(default=None, gt=0)
 
 
 class ProductPayload(_BasePayload):
     action: Literal["create", "update", "sync"]
-    variant_id: int = Field(gt=0)
-    template_id: Any = None
+    variant_id: int = Field(gt=0, le=MAX_ID)
+    template_id: Optional[int] = None
     sku: Optional[str] = Field(default=None, max_length=100)
     display_name: str = Field(min_length=1)
     description: Optional[str] = None
-    company_id: Any = None
+    company_id: str = GLOBAL_COMPANY_ID
     company_name: Optional[str] = Field(default=None, max_length=255)
     category: Optional[str] = Field(default=None, max_length=100)
     accessories: Optional[str] = ""
@@ -40,23 +48,28 @@ class ProductPayload(_BasePayload):
     price_included: Optional[float] = Field(default=None, ge=0, le=MAX_PRICE)
     tax_percent: Optional[float] = Field(default=None, ge=0, le=MAX_TAX)
 
+    @field_validator("company_id", mode="before")
+    @classmethod
+    def _normalize_company_id(cls, value):
+        company_id = str(value).strip()
+        return GLOBAL_COMPANY_ID if company_id.lower() in _NO_COMPANY else company_id
+
+    @field_validator("template_id", mode="before")
+    @classmethod
+    def _normalize_template_id(cls, value):
+        template_id = str(value).strip()
+        return int(template_id) if template_id.isdigit() else None
+
 
 class DeletePayload(_BasePayload):
     action: Literal["delete"]
-    variant_id: int = Field(gt=0)
+    variant_id: int = Field(gt=0, le=MAX_ID)
 
 
 class Company(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", coerce_numbers_to_str=True)
     id: str = Field(min_length=1)
     name: str = Field(min_length=1, max_length=255)
-
-    @field_validator("id", mode="before")
-    @classmethod
-    def _id_to_str(cls, value):
-        if isinstance(value, int) and not isinstance(value, bool):
-            return str(value)
-        return value
 
 
 class SyncCompaniesPayload(_BasePayload):
@@ -81,14 +94,12 @@ _MODELS = {
 
 
 def validate_payload(data):
-    """Valida el mensaje según su acción. Lanza PayloadError con un detalle legible."""
     action = data.get("action")
-    model = _MODELS.get(action)
+    model = _MODELS.get(action) if isinstance(action, str) else None
     if model is None:
         raise PayloadError(f"Unknown action '{action}'.")
     try:
-        model.model_validate(data)
-    except ValidationError as e:
-        details = "; ".join(
-            f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in e.errors())
-        raise PayloadError(f"Invalid payload for action '{action}': {details}") from e
+        return model.model_validate(data).model_dump(exclude_unset=True)
+    except ValidationError as error:
+        details = "; ".join(f"{'.'.join(map(str, item['loc']))}: {item['msg']}" for item in error.errors())
+        raise PayloadError(f"Invalid payload for action '{action}': {details}") from error

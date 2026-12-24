@@ -26,7 +26,7 @@ MINI = "all-MiniLM-L6-v2"
 E5 = "intfloat/multilingual-e5-small"
 
 
-# --- Réplica exacta de MS1 (controllers/message_controller.py) ---
+# --- Réplica exacta de MS1 (services/product_text.py) ---
 def clean_display_name(raw):
     return re.sub(r'^\[.*?\]\s*', '', raw or '')
 

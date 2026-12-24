@@ -306,3 +306,35 @@ def test_suggestions_are_explained_to_the_model():
 def test_regression_the_model_never_says_that_there_are_no_more_products():
     assert "never say that there\n  are no more products" in RESPONSE_RULES
     assert build_messages(None, None, [], [], [], "gracias")[-1]["content"] == LLM_SECURITY_REMINDER
+
+
+CARDS = [{**PRODUCTS[0], "variant_id": number, "name": name} for number, name in enumerate([
+    "Redmi Buds 6", "Set juegos para gatos (Azul)", "Lámpara, luz cálida"], start=1)]
+CARD_NAMES = "Redmi Buds 6, Set juegos para gatos (Azul), Lámpara, luz cálida"
+
+
+@pytest.mark.parametrize("raw, before, after", [
+    (f"Mira estas opciones:\n{CARD_NAMES}\n[[PRODUCTS: P1, P2, P3]]\n¿Te gusta alguna?",
+     "Mira estas opciones:", "¿Te gusta alguna?"),
+    (f"Mira estas opciones: {CARD_NAMES}.\n[[PRODUCTS: P1, P2, P3]]", "Mira estas opciones:", ""),
+    ("Opciones:\n- **Redmi Buds 6** [P1]\n- **Set juegos para gatos** [P2]\n- Lámpara, luz cálida [P3]\n¿Cuál?",
+     "Opciones:", "¿Cuál?"),
+    ("Opciones:\n1. Redmi Buds 6\n2. Set juegos para gatos (Azul)\n3. Lámpara, luz cálida", "Opciones:", ""),
+    (f"Mira:\n[[PRODUCTS: P1, P2, P3]]\n{CARD_NAMES}\n¿Algo más?", "Mira:", "¿Algo más?"),
+    ("Redmi Buds 6 y Set juegos para gatos (Azul)\n[[PRODUCTS: P1, P2]]", "", ""),
+])
+def test_regression_the_cards_are_not_repeated_as_a_list_of_names(raw, before, after):
+    result = compose_reply(raw, CARDS)
+    assert (result["before"], result["after"]) == (before, after)
+    assert all(result["plain"].count(product["name"]) == 1 for product in result["products"])
+
+
+@pytest.mark.parametrize("raw", [
+    "El Redmi Buds 6 [P1] es más liviano que la Lámpara, luz cálida [P3].",
+    "Te sugiero: Redmi Buds 6 [P1] para viajar.",
+    "Compara: Redmi Buds 6 [P1] y Lámpara, luz cálida [P3] cuestan lo mismo.",
+    "¿Buscas el Redmi Buds 6 [P1]?",
+])
+def test_sentences_that_name_products_are_kept(raw):
+    result = compose_reply(raw, CARDS)
+    assert (result["before"], result["after"]) == (extract_references(raw, CARDS)[0], "")

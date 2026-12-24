@@ -50,7 +50,8 @@ RESPONSE_RULES = """[PRODUCT CARD FORMAT]
 - If you mention a single catalog product inside a sentence, write its tag right after the name,
   e.g. "Redmi Buds [P2]".
 - Never name a catalog product without its tag or the marker: the customer would not see its card and would
-  have to ask for it. The cards are the list, so do not write the products as a list in the text.
+  have to ask for it. The cards are the list, so do not write the products as a list in the text. Your earlier
+  replies show the names of their cards as plain text only as a record: do not imitate that.
 - When the customer asks for recommendations, a list or options, include 3 to 5 products in the marker.
 - The catalog above is only a selection for this message and the store has more products: never say that there
   are no more products to recommend.
@@ -82,6 +83,9 @@ _PRODUCTS_MARKER = re.compile(
     r"[*_`]*\[{1,2}\s*PRODUCTS?\b\s*:?(?P<tags>(?:[^\[\]\n]|\[[^\[\]\n]*\])*)(?:\]+[*_`]*|(?=\n)|$)", re.IGNORECASE
 )
 _UNFINISHED_TAG = re.compile(r"\s*(?:\[\[[^\]\n]*|\[P?\d*)$")
+_VARIANT_SUFFIX = re.compile(r"\s*\([^()]*\)$")
+_LIST_SEPARATOR = r"(?:\s|[,;•·*–-]|\d+[.)]|\b(?:y|e|o|and|or)\b)+"
+_NAME_QUOTES = r"[*_\"“”«»]*"
 
 
 MIN_MENTION_WORDS = 2
@@ -263,18 +267,42 @@ def extract_references(reply, products):
     return clean_reply, cited
 
 
+def split_card_list(text, products):
+    names = {product["name"].strip() for product in products}
+    names = sorted(names | {_VARIANT_SUFFIX.sub("", name) for name in names}, key=len, reverse=True)
+    if len(products) < 2:
+        return text, ""
+    item = f"{_NAME_QUOTES}(?:{'|'.join(map(re.escape, filter(None, names)))}){_NAME_QUOTES}"
+    card_list = re.search(
+        rf"(?:(?<=:)|^)(?:{_LIST_SEPARATOR})?{item}(?:{_LIST_SEPARATOR}{item})+[ \t]*(?:\.|(?=\n)|$)",
+        text, re.IGNORECASE | re.MULTILINE)
+    if not card_list:
+        return text, ""
+    return text[:card_list.start()].strip(), text[card_list.end():].strip()
+
+
+def _without_card_list(text, products):
+    return "\n".join(part for part in split_card_list(text, products) if part)
+
+
+def _plain_reply(before, products, after):
+    names = ", ".join(name for product in products if (name := product["name"].strip()) not in before)
+    return "\n".join(part for part in (before, names, after) if part)
+
+
 def compose_reply(raw_reply, products):
     raw_reply = raw_reply.translate(_BRACKETS)
     marker = _PRODUCTS_MARKER.search(raw_reply)
     if not marker:
-        clean, cited = extract_references(raw_reply, products)
-        unnamed = ", ".join(name for product in cited if (name := product["name"].strip()) not in clean)
-        plain = "\n".join(part for part in (clean, unnamed) if part)
-        return {"before": clean, "after": "", "products": cited, "plain": plain}
+        clean, recommended = extract_references(raw_reply, products)
+        before, after = split_card_list(clean, recommended)
+        return {"before": before, "after": after, "products": recommended,
+                "plain": _plain_reply(before, recommended, after)}
 
     before, cited_before = extract_references(raw_reply[:marker.start()], products)
     after, cited_after = extract_references(_PRODUCTS_MARKER.sub("", raw_reply[marker.end():]), products)
     recommended = _products_by_tag(marker.group("tags"), products) or _unique(cited_before + cited_after)
+    before, after = _without_card_list(before, recommended), _without_card_list(after, recommended)
     names = ", ".join(product["name"].strip() for product in recommended)
     plain = "\n".join(part for part in (before, names, after) if part)
     return {"before": before, "after": after, "products": recommended, "plain": plain}

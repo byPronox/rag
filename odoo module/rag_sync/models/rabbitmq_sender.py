@@ -17,14 +17,6 @@ class RabbitMQSender(models.AbstractModel):
     _description = 'RabbitMQ Message Sender Utility'
 
     @api.model
-    def send_message(self, payload):
-        self.env['rag.outbox'].enqueue([payload])
-        return True
-
-    # ==========================================
-    # CONFIGURACIÓN Y CONEXIÓN
-    # ==========================================
-    @api.model
     def _rag_settings(self):
         ICP = self.env['ir.config_parameter'].sudo()
         return (ICP.get_param('rag_rabbitmq_sync.rabbitmq_url'),
@@ -44,7 +36,7 @@ class RabbitMQSender(models.AbstractModel):
             try:
                 connection.close()
             except Exception:  # pylint: disable=broad-except
-                pass
+                _logger.debug("RabbitMQ connection was already closed.")
 
     @api.model
     def _rag_friendly_error(self, exc, queue_name):
@@ -62,8 +54,6 @@ class RabbitMQSender(models.AbstractModel):
 
     @api.model
     def check_connection(self, url=None, queue_name=None):
-        """Comprueba que RabbitMQ acepte la conexión y que la cola exista.
-        Devuelve (error, mensajes_en_cola); error es None si todo está bien."""
         stored_url, stored_queue = self._rag_settings()
         url = url or stored_url
         queue_name = queue_name or stored_queue
@@ -74,30 +64,23 @@ class RabbitMQSender(models.AbstractModel):
             connection = self._rag_connect(url)
             result = connection.channel().queue_declare(queue=queue_name, passive=True)
             return None, result.method.message_count
-        except Exception as e:  # pylint: disable=broad-except
-            return self._rag_friendly_error(e, queue_name), 0
+        except Exception as error:  # pylint: disable=broad-except
+            return self._rag_friendly_error(error, queue_name), 0
         finally:
             self._rag_close(connection)
 
-    # ==========================================
-    # PUBLICACIÓN
-    # ==========================================
     @api.model
     def publish_batch(self, items):
-        """Publica [(key, body)] en una transacción AMQP: salen todos o ninguno.
-        Devuelve (keys_enviadas, error)."""
         url, queue_name = self._rag_settings()
-        if not url:
-            return [], "RabbitMQ URL is missing in Settings"
         if not items:
             return [], None
+        if not url:
+            return [], "RabbitMQ URL is missing in Settings"
 
         connection = None
         try:
             connection = self._rag_connect(url)
             channel = connection.channel()
-            # Pasiva: verifica que la cola exista sin necesitar permiso 'configure' (mínimo privilegio).
-            # Si no existe, falla con 404 y los mensajes se quedan en el outbox.
             channel.queue_declare(queue=queue_name, passive=True)
             channel.tx_select()
             for _key, body in items:
@@ -110,18 +93,16 @@ class RabbitMQSender(models.AbstractModel):
             channel.tx_commit()
             return [key for key, _body in items], None
 
-        except Exception as e:  # pylint: disable=broad-except
-            error = self._rag_friendly_error(e, queue_name)
-            _logger.error("RabbitMQ publish error (%d message(s) kept in outbox): %s", len(items), error)
-            return [], error
+        except Exception as error:  # pylint: disable=broad-except
+            message = self._rag_friendly_error(error, queue_name)
+            _logger.error("RabbitMQ publish error (%d message(s) kept in outbox): %s", len(items), message)
+            return [], message
         finally:
             self._rag_close(connection)
 
     @api.model
     def _rag_notify_admins(self, title, message, throttle_key=None, every_seconds=0,
                            notif_type='danger', sticky=False):
-        """Notificación en pantalla para los administradores.
-        Con throttle_key se envía como máximo una vez cada 'every_seconds'."""
         if throttle_key:
             ICP = self.env['ir.config_parameter'].sudo()
             param = f'rag_rabbitmq_sync.alert.{throttle_key}'
