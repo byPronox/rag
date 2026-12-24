@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react"
 import {
   Bot, MessageSquare, Sparkles, Store, User as UserIcon, Send, X, Lock,
-  ArrowLeft, ChevronRight, ExternalLink, ShoppingBag, CheckCircle2, XCircle,
+  ArrowLeft, ChevronRight, ExternalLink, ShoppingBag, CheckCircle2, XCircle, SquarePen,
 } from "lucide-react"
 import { useAuth } from "@/lib/auth-context"
 import { useCompany } from "@/lib/company-context"
@@ -24,9 +24,9 @@ interface Message {
 
 // Textos nuevos según el idioma del navegador (el resto del widget conserva sus textos)
 const LABELS = {
-  es: { viewProduct: "Ver producto", back: "Volver", inStock: "Disponible", outOfStock: "Agotado",
+  es: { viewProduct: "Ver producto", back: "Volver", inStock: "Disponible", outOfStock: "Agotado", newChat: "Nuevo chat",
         connectionError: "No pude conectarme con el asistente. Intenta de nuevo en un momento." },
-  en: { viewProduct: "View product", back: "Back", inStock: "In stock", outOfStock: "Out of stock",
+  en: { viewProduct: "View product", back: "Back", inStock: "In stock", outOfStock: "Out of stock", newChat: "New chat",
         connectionError: "I couldn't reach the assistant. Please try again in a moment." },
 }
 
@@ -59,6 +59,8 @@ function readStorage<T>(key: string): T | null {
     return null
   }
 }
+
+const createSessionId = () => `web_demo_${Date.now()}`
 
 function writeStorage(key: string, value: unknown) {
   try {
@@ -170,7 +172,9 @@ export function ChatWidget() {
   const [messages, setMessages] = useState<Message[]>([])
   const [isTyping, setIsTyping] = useState(false)
   const [selectedProduct, setSelectedProduct] = useState<RagProduct | null>(null)
-  const [sessionId, setSessionId] = useState(`web_demo_${Date.now()}`)
+  const [loadedCompanyId, setLoadedCompanyId] = useState<string | null>(null)
+  const sessionIdRef = useRef(createSessionId())
+  const inputRef = useRef<HTMLInputElement>(null)
   const [labels, setLabels] = useState(LABELS.en)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
@@ -183,19 +187,22 @@ export function ChatWidget() {
   useEffect(() => setLabels(getLabels()), [])
 
   useEffect(() => {
+    let isCurrent = true
     setSelectedProduct(null)
+    setIsTyping(false)
     if (isAuthenticated && activeCompany) {
       const companyId = activeCompany.company_id
       // Misma sesión y mensajes al volver a esta compañía en la pestaña
       const savedSession = readStorage<string>(storageKey(companyId, "session"))
-      const session = savedSession || `web_demo_${Date.now()}`
+      const session = savedSession || createSessionId()
       writeStorage(storageKey(companyId, "session"), JSON.stringify(session))
-      setSessionId(session)
+      sessionIdRef.current = session
       const savedMessages = readStorage<Message[]>(storageKey(companyId, "messages"))
-      if (savedMessages?.length) setMessages(savedMessages)
+      setMessages(savedMessages ?? [])
+      setLoadedCompanyId(companyId)
 
       getCompanyConfig(companyId).then(data => {
-        if (data) {
+        if (data && isCurrent) {
           setConfig(prev => ({
             ...prev,
             color: data.theme_color || prev.color,
@@ -203,11 +210,14 @@ export function ChatWidget() {
             icon: data.chat_icon || prev.icon
           }))
           if (!savedMessages?.length) {
-            setMessages([{ id: 'welcome', text: data.welcome_message || config.welcome, isUser: false }])
+            setMessages(prev => prev.length
+              ? prev
+              : [{ id: 'welcome', text: data.welcome_message || config.welcome, isUser: false }])
           }
         }
       }).catch(console.error)
     } else {
+      setLoadedCompanyId(null)
       setMessages([{
         id: 'welcome',
         text: "Hello! To access full AI chat features and search real catalogs, please contact us for access or log in to your account.",
@@ -215,13 +225,14 @@ export function ChatWidget() {
       }])
       setConfig(prev => ({ ...prev, color: "#8b5cf6", icon: "Bot" }))
     }
+    return () => { isCurrent = false }
   }, [activeCompany, isAuthenticated])
 
   useEffect(() => {
-    if (isAuthenticated && activeCompany && messages.length) {
-      writeStorage(storageKey(activeCompany.company_id, "messages"), messages)
+    if (isAuthenticated && activeCompany && loadedCompanyId === activeCompany.company_id && messages.length) {
+      writeStorage(storageKey(loadedCompanyId, "messages"), messages)
     }
-  }, [messages, activeCompany, isAuthenticated])
+  }, [messages, loadedCompanyId, activeCompany, isAuthenticated])
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
@@ -229,9 +240,24 @@ export function ChatWidget() {
 
   const SelectedIcon = ICONS[config.icon as keyof typeof ICONS] || Bot
 
+  const canStartNewChat = isAuthenticated && !!activeCompany && messages.some(msg => msg.isUser)
+
+  const startNewChat = () => {
+    if (!activeCompany) return
+    const session = createSessionId()
+    sessionIdRef.current = session
+    writeStorage(storageKey(activeCompany.company_id, "session"), JSON.stringify(session))
+    setMessages([{ id: 'welcome', text: config.welcome, isUser: false }])
+    setSelectedProduct(null)
+    setIsTyping(false)
+    setInput("")
+    inputRef.current?.focus()
+  }
+
   const handleSend = async () => {
     if (!input.trim() || !isAuthenticated || !activeCompany || isTyping) return
     const text = input.trim()
+    const session = sessionIdRef.current
     setInput("")
 
     setMessages(prev => [...prev, { id: Date.now().toString(), text, isUser: true }])
@@ -256,12 +282,13 @@ export function ChatWidget() {
       const data = await sendRagMessage(
         {
           message: text,
-          session_id: sessionId,
+          session_id: session,
           company_id: activeCompany.company_id
         },
         userApiKey // <--- LA MAGIA OCURRE AQUÍ
       )
 
+      if (sessionIdRef.current !== session) return
       const products = data.products_referenced || []
       // Con tarjetas se usa el texto separado; sin tarjetas, el texto completo de siempre
       const before = products.length ? (data.reply_before ?? data.reply) : (data.reply || data.answer)
@@ -273,9 +300,10 @@ export function ChatWidget() {
         after: products.length ? data.reply_after : undefined,
       }])
     } catch (e) {
+      if (sessionIdRef.current !== session) return
       setMessages(prev => [...prev, { id: Date.now().toString(), text: labels.connectionError, isUser: false }])
     } finally {
-      setIsTyping(false)
+      if (sessionIdRef.current === session) setIsTyping(false)
     }
   }
 
@@ -284,13 +312,20 @@ export function ChatWidget() {
       {isOpen && (
         <div className="relative w-[350px] h-[550px] bg-background border border-border rounded-2xl shadow-2xl flex flex-col overflow-hidden mb-4 animate-in slide-in-from-bottom-5">
           <div className="p-4 flex justify-between items-center text-white shadow-sm" style={{ backgroundColor: config.color }}>
-            <div className="flex items-center gap-2">
-              <SelectedIcon className="w-5 h-5" />
-              <span className="font-semibold text-sm">
+            <div className="flex items-center gap-2 min-w-0">
+              <SelectedIcon className="w-5 h-5 flex-shrink-0" />
+              <span className="font-semibold text-sm truncate">
                 {isAuthenticated && activeCompany ? `${activeCompany.name} AI` : "Demo Assistant"}
               </span>
             </div>
-            <button onClick={() => setIsOpen(false)} className="hover:bg-white/20 p-1 rounded-md transition-colors"><X className="w-5 h-5" /></button>
+            <div className="flex items-center gap-1 flex-shrink-0">
+              {canStartNewChat && (
+                <button onClick={startNewChat} title={labels.newChat} aria-label={labels.newChat} className="hover:bg-white/20 p-1 rounded-md transition-colors">
+                  <SquarePen className="w-5 h-5" />
+                </button>
+              )}
+              <button onClick={() => setIsOpen(false)} className="hover:bg-white/20 p-1 rounded-md transition-colors"><X className="w-5 h-5" /></button>
+            </div>
           </div>
 
           <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-muted/10">
@@ -328,6 +363,7 @@ export function ChatWidget() {
             {isAuthenticated ? (
               <div className="flex gap-2">
                 <Input
+                  ref={inputRef}
                   value={input}
                   onChange={e => setInput(e.target.value)}
                   onKeyDown={e => e.key === 'Enter' && handleSend()}

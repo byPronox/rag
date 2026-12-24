@@ -16,6 +16,8 @@ from sqlalchemy import (
 from sqlalchemy.orm import declarative_base, relationship
 from sqlalchemy.sql import false, func
 
+from models.default_prompts import DEFAULT_SUPREME_PROMPT
+
 Base = declarative_base()
 
 
@@ -149,7 +151,7 @@ class GlobalSetting(Base):
     default_embedding_model = Column(String(100), default="paraphrase-multilingual-MiniLM-L12-v2")
     default_welcome_message = Column(Text, default="Hello! How can I help you today?")
     default_system_prompt = Column(Text, default="You are an expert sales assistant...")
-    supreme_system_prompt = Column(Text, default="You are an expert sales assistant. CRITICAL RULES: 1. ONLY use the AVAILABLE CATALOG. 2. NEVER guess prices or stock. 3. If the product is not in context, apologize and decline.")
+    supreme_system_prompt = Column(Text, default=DEFAULT_SUPREME_PROMPT)
     default_platform = Column(
         String(50), ForeignKey("platforms.id"), nullable=False, default="odoo", server_default="odoo")
     groq_api_key = Column(String(255), nullable=True)

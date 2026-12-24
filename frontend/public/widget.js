@@ -29,19 +29,20 @@
         get(key) { try { const v = sessionStorage.getItem(key); return v ? JSON.parse(v) : null; } catch (e) { return null; } },
         set(key, value) { try { sessionStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* sin persistencia */ } }
     };
-    let sessionId = storage.get(STORAGE_SESSION);
-    if (!sessionId) {
-        sessionId = 'web_' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '_' + Math.random().toString(36).slice(2));
-        storage.set(STORAGE_SESSION, sessionId);
-    }
+    const createSession = () => {
+        const id = 'web_' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '_' + Math.random().toString(36).slice(2));
+        storage.set(STORAGE_SESSION, id);
+        return id;
+    };
+    let sessionId = storage.get(STORAGE_SESSION) || createSession();
     const history = storage.get(STORAGE_MESSAGES) || [];
 
     // Textos de las tarjetas según el idioma de la tienda
     const lang = (document.documentElement.lang || navigator.language || 'en').toLowerCase();
     const labels = lang.startsWith('es')
-        ? { viewProduct: 'Ver producto', back: 'Volver', inStock: 'Disponible', outOfStock: 'Agotado',
+        ? { viewProduct: 'Ver producto', back: 'Volver', inStock: 'Disponible', outOfStock: 'Agotado', newChat: 'Nuevo chat',
             error: 'No pude conectarme con el asistente. Intenta de nuevo en un momento.' }
-        : { viewProduct: 'View product', back: 'Back', inStock: 'In stock', outOfStock: 'Out of stock',
+        : { viewProduct: 'View product', back: 'Back', inStock: 'In stock', outOfStock: 'Out of stock', newChat: 'New chat',
             error: "I couldn't reach the assistant. Please try again in a moment." };
 
     // Valores por defecto
@@ -58,6 +59,7 @@
         User: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
         Send: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>`,
         Close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`,
+        NewChat: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></svg>`,
         ChevronRight: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`,
         ArrowLeft: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>`,
         External: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>`,
@@ -99,9 +101,11 @@
         #rag-chat-header { background: ${color}; color: white; padding: 16px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.1); }
         .rag-header-title { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; }
         .rag-header-title svg { width: 20px; height: 20px; }
-        #rag-chat-close, .rag-detail-close { background: transparent; border: none; color: white; cursor: pointer; padding: 4px; border-radius: 6px; display: flex; align-items: center; transition: background 0.2s; }
-        #rag-chat-close:hover, .rag-detail-close:hover { background: rgba(255,255,255,0.2); }
-        #rag-chat-close svg, .rag-detail-close svg { width: 20px; height: 20px; }
+        .rag-header-actions { display: flex; align-items: center; gap: 4px; }
+        #rag-chat-new[hidden] { display: none; }
+        #rag-chat-close, #rag-chat-new, .rag-detail-close { background: transparent; border: none; color: white; cursor: pointer; padding: 4px; border-radius: 6px; display: flex; align-items: center; transition: background 0.2s; }
+        #rag-chat-close:hover, #rag-chat-new:hover, .rag-detail-close:hover { background: rgba(255,255,255,0.2); }
+        #rag-chat-close svg, #rag-chat-new svg, .rag-detail-close svg { width: 20px; height: 20px; }
 
         /* Área de Mensajes */
         #rag-chat-messages { flex: 1; padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; background: #ffffff; scroll-behavior: smooth; }
@@ -201,7 +205,10 @@
                     ${selectedSvg}
                     <span>AI Assistant</span>
                 </div>
-                <button id="rag-chat-close" aria-label="Close chat">${icons.Close}</button>
+                <div class="rag-header-actions">
+                    <button id="rag-chat-new" title="${labels.newChat}" aria-label="${labels.newChat}" hidden>${icons.NewChat}</button>
+                    <button id="rag-chat-close" aria-label="Close chat">${icons.Close}</button>
+                </div>
             </div>
             <div id="rag-chat-messages"></div>
             <div id="rag-chat-input-container">
@@ -216,6 +223,7 @@
     // Elementos del DOM
     const btn = document.getElementById('rag-widget-btn');
     const win = document.getElementById('rag-chat-window');
+    const newChatBtn = document.getElementById('rag-chat-new');
     const closeBtn = document.getElementById('rag-chat-close');
     const sendBtn = document.getElementById('rag-chat-send');
     const input = document.getElementById('rag-chat-input');
@@ -379,6 +387,7 @@
         row.appendChild(bubble);
         messages.appendChild(row);
         messages.scrollTop = messages.scrollHeight;
+        if (isUser) newChatBtn.hidden = false;
 
         if (persist) {
             history.push(msg);
@@ -387,19 +396,38 @@
     };
 
     // Mensaje de bienvenida o conversación previa de esta pestaña
+    const showWelcome = () => addMessage({ role: 'bot', text: welcomeMessage }, false);
     if (history.length) {
         history.forEach(m => addMessage(m, false));
     } else {
-        addMessage({ role: 'bot', text: welcomeMessage }, false);
+        showWelcome();
     }
 
     // 9. Envío de Mensajes y Animación de Espera
     let isSending = false;
+    const setSending = (value) => {
+        isSending = value;
+        sendBtn.disabled = value;
+    };
+
+    newChatBtn.onclick = () => {
+        sessionId = createSession();
+        history.length = 0;
+        storage.set(STORAGE_MESSAGES, history);
+        closeDetail();
+        messages.replaceChildren();
+        newChatBtn.hidden = true;
+        setSending(false);
+        input.value = '';
+        showWelcome();
+        input.focus();
+    };
+
     const sendMessage = async () => {
         const text = input.value.trim();
         if (!text || isSending) return;
-        isSending = true;
-        sendBtn.disabled = true;
+        const session = sessionId;
+        setSending(true);
 
         addMessage({ role: 'user', text: text });
         input.value = '';
@@ -430,13 +458,14 @@
                 },
                 body: JSON.stringify({
                     message: text,
-                    session_id: sessionId,
+                    session_id: session,
                     company_id: localConfig.companyId
                 })
             });
             if (!response.ok) throw new Error('HTTP ' + response.status);
 
             const data = await response.json();
+            if (session !== sessionId) return;
             typingRow.remove();
             const products = Array.isArray(data.products_referenced) ? data.products_referenced : [];
             // Con tarjetas se usa el texto separado; sin tarjetas, el texto completo de siempre
@@ -448,13 +477,15 @@
                 after: products.length ? (data.reply_after || '') : ''
             });
         } catch (err) {
+            if (session !== sessionId) return;
             typingRow.remove();
             addMessage({ role: 'bot', text: labels.error }, false);
             console.error("RAG Chatbot:", err);
         } finally {
-            isSending = false;
-            sendBtn.disabled = false;
-            input.focus();
+            if (session === sessionId) {
+                setSending(false);
+                input.focus();
+            }
         }
     };
 

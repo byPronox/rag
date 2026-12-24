@@ -8,6 +8,9 @@ _SMALL_TALK = {
     "chao", "adios", "bye", "hasta", "luego", "pronto", "que", "tal", "como", "estas", "esta", "good",
     "morning", "afternoon", "evening", "you", "are", "how", "si", "no", "claro", "dale", "bien", "super",
     "yes", "yeah", "sure", "please", "por", "favor", "bueno",
+    "te", "va", "van", "todo", "ti", "vos", "andas", "anda", "amigo", "amiga", "amigos", "jaja", "jajaja", "encantado",
+    "there", "what", "s", "up", "it", "going", "nice", "to", "meet", "welcome",
+    "me", "puedes", "podrias", "ayuda", "ayudas", "ayudar", "ayudarme", "can", "help", "quien", "eres", "who",
 }
 
 _AFFIRMATIONS = {"si", "claro", "dale", "ok", "okay", "vale", "listo", "bueno", "yes", "yeah", "sure"}

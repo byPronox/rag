@@ -6,8 +6,9 @@ from groq import APITimeoutError, NotFoundError, RateLimitError
 
 from services import llm_service
 from services.llm_service import (
-    DEFAULT_SUPREME_PROMPT, LLM_SECURITY_REMINDER, RESPONSE_RULES, LLMUnavailableError, build_catalog_context,
-    build_messages, compose_reply, extract_references, generate_rag_response,
+    DEFAULT_SUPREME_PROMPT, LLM_SECURITY_REMINDER, NO_PRODUCTS_CONTEXT, RESPONSE_RULES,
+    SMALL_TALK_CONTEXT, LLMUnavailableError, build_catalog_context, build_messages, compose_reply,
+    extract_references, generate_rag_response,
 )
 
 PRODUCTS = [
@@ -56,7 +57,26 @@ def test_catalog_context_has_tags_stock_link_and_categories():
 
 
 def test_catalog_context_without_products():
-    assert "No relevant products were found" in build_catalog_context([], [])
+    assert NO_PRODUCTS_CONTEXT in build_catalog_context([], [])
+
+
+@pytest.mark.parametrize("message", ["hola que tal", "gracias!", "¿me puedes ayudar?"])
+def test_regression_small_talk_is_never_answered_as_a_failed_search(message):
+    content = build_messages("S", "T", [], ["Cocina", "Mascotas"], [], message)[2]["content"]
+    assert content.startswith(SMALL_TALK_CONTEXT)
+    assert "Cocina, Mascotas" in content
+    assert NO_PRODUCTS_CONTEXT not in content and "AVAILABLE CATALOG" not in content
+
+
+def test_small_talk_without_categories():
+    assert "The store sells" not in build_messages("S", "T", [], [], [], "hola")[2]["content"]
+
+
+def test_product_questions_keep_the_catalog_and_the_card_format():
+    for products, message in ((PRODUCTS, "busco audífonos"), ([], "busco bicicletas"), (PRODUCTS, "sí")):
+        content = build_messages("S", "T", products, [], [], message)[2]["content"]
+        assert content.startswith("AVAILABLE CATALOG:")
+        assert RESPONSE_RULES in content
 
 
 def test_build_messages_order_and_fallback_prompt():

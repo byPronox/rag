@@ -6,12 +6,17 @@ ASKED = [("user", "audífonos"), ("assistant", "Mira estos:\nRedmi Buds\n¿Busca
 TOLD = [("user", "audífonos"), ("assistant", "Tenemos Redmi Buds.")]
 
 
-@pytest.mark.parametrize("message", ["Hola", "hola, buenas tardes", "Gracias!", "ok", "hello", "chao"])
+@pytest.mark.parametrize("message", [
+    "Hola", "hola, buenas tardes", "Gracias!", "ok", "hello", "chao", "hola que tal", "hola, ¿cómo te va?",
+    "hola amigo, todo bien?", "¿me puedes ayudar?", "¿quién eres?", "hey, what's up", "how are you?",
+])
 def test_small_talk(message):
     assert is_small_talk(message)
 
 
-@pytest.mark.parametrize("message", ["hola, busco audífonos", "tienes cargadores?", ""])
+@pytest.mark.parametrize("message", [
+    "hola, busco audífonos", "tienes cargadores?", "ayuda con mi gato", "help me choose a lamp", "",
+])
 def test_not_small_talk(message):
     assert not is_small_talk(message)
 
