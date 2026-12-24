@@ -37,9 +37,8 @@ def test_get_token_missing():
 
 
 def test_get_current_user_success(mock_db_session, mock_tenant_user):
-    token = jwt.encode({"sub": mock_tenant_user.email, "tv": mock_tenant_user.token_version}, "dummy_secret", algorithm="HS256")
+    token = jwt.encode({"sub": mock_tenant_user.email, "tv": mock_tenant_user.token_version}, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
-    settings.SECRET_KEY = "dummy_secret"
     settings.ALGORITHM = "HS256"
 
     mock_db_session.query.return_value.filter.return_value.first.return_value = mock_tenant_user
@@ -54,7 +53,7 @@ def test_get_current_user_invalid_token(mock_db_session):
 
 
 def test_get_current_user_expired_session(mock_db_session, mock_tenant_user):
-    token = jwt.encode({"sub": mock_tenant_user.email, "tv": 1}, "dummy_secret", algorithm="HS256")
+    token = jwt.encode({"sub": mock_tenant_user.email, "tv": 1}, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
     mock_tenant_user.token_version = 2
     mock_db_session.query.return_value.filter.return_value.first.return_value = mock_tenant_user
 
@@ -75,8 +74,7 @@ def test_get_current_admin_forbidden(mock_tenant_user):
 
 
 def test_get_current_user_not_found_in_db(mock_db_session):
-    token = jwt.encode({"sub": "ghost@company.com", "tv": 1}, "dummy_secret", algorithm="HS256")
-    settings.SECRET_KEY = "dummy_secret"
+    token = jwt.encode({"sub": "ghost@company.com", "tv": 1}, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
     settings.ALGORITHM = "HS256"
 
     mock_db_session.query.return_value.filter.return_value.first.return_value = None

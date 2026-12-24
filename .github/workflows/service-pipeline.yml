@@ -77,7 +77,6 @@ jobs:
         with:
           service: ${{ inputs.service }}
           ml: ${{ inputs.ml }}
-          extra-packages: "pytest httpx pytest-cov"
           install-requirements: "true"
 
       - name: Run tests with coverage
@@ -85,7 +84,8 @@ jobs:
           DATABASE_URL: "postgresql://dummy:dummy@localhost:5432/dummy_db"
           GROQ_API_KEY: "dummy_key_for_tests"
           SECRET_KEY: "dummy_jwt_secret_for_tests"
-        run: pytest --cov=. --cov-report=xml:coverage.xml --cov-fail-under=80
+        # ML services run in one process: each extra worker would load the model again
+        run: pytest ${{ !inputs.ml && '-n auto' || '' }} --cov=. --cov-report=xml:coverage.xml --cov-fail-under=80
 
       - name: Upload coverage report
         if: always()
@@ -96,8 +96,8 @@ jobs:
           path: backend/${{ inputs.service }}/coverage.xml
 
   docker:
+    # Runs next to the tests to save time; a failed test still fails the workflow and stops the deploy
     name: Docker Build & Trivy Scan
-    needs: [quality, tests]
     if: inputs.run-docker
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -122,7 +122,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ inputs.service }}
 
       - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: rag-${{ inputs.service }}:ci
           format: table

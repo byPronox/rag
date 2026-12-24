@@ -15,7 +15,7 @@ inputs:
     required: false
     default: ""
   install-requirements:
-    description: "true to install requirements.txt"
+    description: "true to install requirements-dev.txt (runtime + test tools)"
     required: false
     default: "true"
 
@@ -27,7 +27,8 @@ runs:
       with:
         python-version: "3.12"
         cache: "pip"
-        cache-dependency-path: backend/${{ inputs.service }}/requirements.txt
+        # Linters and tests use different caches: sharing one left torch out of it
+        cache-dependency-path: ${{ inputs.install-requirements == 'true' && format('backend/{0}/requirements*.txt', inputs.service) || '.github/actions/setup-python-env/action.yml' }}
 
     - name: Cache Hugging Face models
       if: inputs.ml == 'true'
@@ -46,8 +47,8 @@ runs:
         fi
         if [ "${{ inputs.install-requirements }}" = "true" ]; then
           if [ "${{ inputs.ml }}" = "true" ]; then
-            pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+            pip install -r requirements-dev.txt --extra-index-url https://download.pytorch.org/whl/cpu
           else
-            pip install -r requirements.txt
+            pip install -r requirements-dev.txt
           fi
         fi
