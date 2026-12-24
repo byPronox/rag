@@ -14,16 +14,20 @@ INSERT INTO user_companies VALUES
     (2, '10', 'Tienda B', 'PROMPT DE B', 'm', 'Hola B', '#bbbbbb', 'Bot', true),
     (1, '11', 'Solo A', 'PROMPT DE A', 'm', 'Hola A', '#aaaaaa', 'Bot', true),
     (1, '12', 'Inactiva A', 'PROMPT DE A', 'm', 'Hola A', '#aaaaaa', 'Bot', false);
-INSERT INTO product_embeddings VALUES
-    (1, 1, '10', 'Cocina', 5, 20, 'USD'), (2, 1, 'global', 'Hogar', 5, 80, 'USD'), (3, 1, '11', 'Oficina', 5, 1, 'USD'),
-    (4, 2, '10', 'Mascotas', 5, 900, 'COP'), (5, 2, 'global', 'Belleza', 5, 700, 'COP');
+INSERT INTO product_embeddings
+    (variant_id, user_id, company_id, category, stock, price_included, currency, display_name, template_id) VALUES
+    (1, 1, '10', 'Cocina', 5, 20, 'USD', 'Olla de A', 1), (2, 1, 'global', 'Hogar', 5, 80, 'USD', 'Silla', 2),
+    (3, 1, '11', 'Oficina', 5, 1, 'USD', 'Mesa de la otra', 1), (4, 2, '10', 'Mascotas', 5, 900, 'COP', 'Olla de B', 1),
+    (5, 2, 'global', 'Belleza', 5, 700, 'COP', 'Crema', 5);
 INSERT INTO chat_history (session_id, user_id, company_id, role, message) VALUES
     ('s1', 1, '10', 'user', 'mensaje privado de A'), ('s1', 1, '11', 'user', 'mensaje de la otra compañía');
 """
 
 PRODUCTS = [
-    {"variant_id": 1, "user_id": 1, "company_id": "10", "name": "Olla de A", "stock": 5.0, "similarity": 0.9},
-    {"variant_id": 4, "user_id": 2, "company_id": "10", "name": "Olla de B", "stock": 5.0, "similarity": 0.9},
+    {"variant_id": 1, "user_id": 1, "company_id": "10", "template_id": 1, "name": "Olla de A",
+     "stock": 5.0, "similarity": 0.9},
+    {"variant_id": 4, "user_id": 2, "company_id": "10", "template_id": 1, "name": "Olla de B",
+     "stock": 5.0, "similarity": 0.9},
 ]
 
 
@@ -44,9 +48,9 @@ def seed(sqlite_sessions):
         yield llm
 
 
-def chat(client, key, company_id="10"):
+def chat(client, key, company_id="10", message="busco ollas", **extra):
     return client.post("/api/v1/chat/", headers=key,
-                       json={"session_id": "s1", "message": "busco ollas", "company_id": company_id})
+                       json={"session_id": "s1", "message": message, "company_id": company_id, **extra})
 
 
 def search(client, key, company_id="10"):
@@ -103,6 +107,31 @@ def test_same_session_id_never_mixes_conversations(real_client, seed):
     assert seed.call_args.kwargs["chat_history"] == [("user", "mensaje privado de A")]
 
 
+@pytest.mark.parametrize("variant_id", [4, 5, 3, 999])
+def test_replying_to_a_product_of_another_store_reveals_nothing(real_client, seed, variant_id):
+    response = chat(real_client, KEY_A, reply_to_variant_id=variant_id)
+    assert response.status_code == 200
+    context = seed.call_args.kwargs["context_products"]
+    assert [(product["name"], product.get("origin")) for product in context] == [("Olla de A", None)]
+
+
+def test_replying_to_a_product_only_adds_versions_of_the_same_store(real_client, seed):
+    chat(real_client, KEY_A, message="cuantas unidades hay?", reply_to_variant_id=1)
+    context = seed.call_args.kwargs["context_products"]
+    assert [(product["name"], product["origin"]) for product in context] == [("Olla de A", "quoted")]
+
+
+def test_shown_products_only_come_from_the_own_store(real_client, sqlite_sessions, seed):
+    with sqlite_sessions() as db:
+        db.execute(text("INSERT INTO chat_history (session_id, user_id, company_id, role, message) VALUES "
+                        "('s1', 1, '10', 'assistant', 'Olla de B, Mesa de la otra, Silla')"))
+        db.commit()
+    chat(real_client, KEY_A, message="muestramelo porfa")
+    context = seed.call_args.kwargs["context_products"]
+    assert [(product["name"], product.get("origin")) for product in context] == [
+        ("Silla", "shown"), ("Olla de A", None)]
+
+
 def test_history_is_saved_under_the_owner(real_client, sqlite_sessions):
     search(real_client, KEY_B)
     chat(real_client, KEY_B)
@@ -110,7 +139,7 @@ def test_history_is_saved_under_the_owner(real_client, sqlite_sessions):
         assert db.execute(text("SELECT user_id, query_text, results_count FROM search_history")).fetchall() == [
             (2, "ollas", 1)]
         saved = db.execute(text("SELECT role, message FROM chat_history WHERE user_id = 2 ORDER BY id")).fetchall()
-        assert saved == [("user", "busco ollas"), ("assistant", "Mira")]
+        assert saved == [("user", "busco ollas"), ("assistant", "Mira\nOlla de B")]
 
 
 def test_disabling_an_account_blocks_its_widgets_at_once(real_client, sqlite_sessions):

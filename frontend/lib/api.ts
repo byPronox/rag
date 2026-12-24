@@ -588,6 +588,7 @@ export interface ChatMessagePayload {
   message: string;
   session_id: string;
   company_id: string;
+  reply_to_variant_id?: number; // producto al que responde el cliente
 }
 
 // Producto recomendado por el asistente (tarjeta dentro del mensaje + vista de detalle)

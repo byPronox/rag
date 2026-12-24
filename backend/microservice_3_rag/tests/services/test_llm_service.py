@@ -6,8 +6,9 @@ from groq import APITimeoutError, NotFoundError, RateLimitError
 
 from services import llm_service
 from services.llm_service import (
-    DEFAULT_SUPREME_PROMPT, LLM_SECURITY_REMINDER, NO_PRODUCTS_CONTEXT, RESPONSE_RULES,
-    SMALL_TALK_CONTEXT, LLMUnavailableError, build_catalog_context, build_messages, compose_reply,
+    DEFAULT_SUPREME_PROMPT, LLM_SECURITY_REMINDER, NO_PRODUCTS_CONTEXT, QUOTED_CONTEXT, RESPONSE_RULES,
+    CARD_REMINDER, SMALL_TALK_CONTEXT, SUGGESTIONS_CONTEXT, LLMUnavailableError,
+    build_catalog_context, build_messages, compose_reply,
     extract_references, generate_rag_response,
 )
 
@@ -87,7 +88,7 @@ def test_build_messages_order_and_fallback_prompt():
     assert "AVAILABLE CATALOG" in messages[2]["content"]
     assert [m["role"] for m in messages[3:5]] == ["user", "assistant"]
     assert "busco audífonos" in messages[-2]["content"]
-    assert messages[-1]["content"] == LLM_SECURITY_REMINDER
+    assert messages[-1]["content"] == LLM_SECURITY_REMINDER + CARD_REMINDER
 
 
 def test_missing_api_key_raises():
@@ -256,3 +257,52 @@ def test_regression_internal_tags_never_reach_the_customer(raw, before, after, i
     result = compose_reply(raw, PRODUCTS)
     assert (result["before"], result["after"]) == (before, after)
     assert [p["variant_id"] for p in result["products"]] == ids
+
+
+STORE = [{**PRODUCTS[0], "variant_id": number, "name": name} for number, name in enumerate([
+    "Tazones mezcladores de acero inoxidable (5)", "Conjunto de contenedores herméticos para alimentos 24 piezas",
+    "Set juegos para perros - 11 Unidades", "Set juegos para gatos 21 unidades", "Set juegos para gatos 24 unidades",
+    "Poste rascador para gatos de tela de sisal", "Lámpara",
+], start=1)]
+
+
+@pytest.mark.parametrize("reply, ids", [
+    ("También tienes el conjunto de contenedores herméticos para almacenamiento de alimentos.", [2]),
+    ("Te sugiero el set de juegos para perros.", [3]),
+    ("Te recomiendo el juego de tazones mezcladores de acero inoxidable.", [1]),
+    ("Tenemos un set de juegos para gatos, y también un poste rascador de sisal.", [4, 6]),
+    ("Esta lámpara te puede gustar", [7]),
+    ("¿Para quién es el regalo?", []),
+    ("Tenemos productos para gatos y perros. ¿Qué unidades necesitas?", []),
+    ("Lo siento, no tenemos bicicletas.", []),
+])
+def test_regression_a_product_named_in_other_words_shows_its_card(reply, ids):
+    assert [product["variant_id"] for product in compose_reply(reply, STORE)["products"]] == ids
+
+
+def test_regression_the_history_remembers_the_exact_name_of_the_card():
+    result = compose_reply("Te sugiero el set de juegos para perros.", STORE)
+    assert result["before"] == "Te sugiero el set de juegos para perros."
+    assert result["plain"] == "Te sugiero el set de juegos para perros.\nSet juegos para perros - 11 Unidades"
+
+
+def test_the_quoted_product_goes_with_its_full_details():
+    description = "Resistente. " + "Muy útil. " * 40 + "ESPECIFICACIONES: 3 kg"
+    quoted = {**PRODUCTS[0], "origin": "quoted", "description": description}
+    version = {**PRODUCTS[0], "origin": "variant", "description": description}
+    context = build_catalog_context([quoted, version, {**PRODUCTS[1], "origin": "shown"}], [])
+    first, second, third = context.split("\n")[1:4]
+    assert "THE CUSTOMER IS REPLYING TO THIS PRODUCT" in first and "3 kg" in first
+    assert "Another version of [P1]" in second and "Details" not in second
+    assert "ALREADY SHOWN" in third
+    assert QUOTED_CONTEXT in context and SUGGESTIONS_CONTEXT not in context
+
+
+def test_suggestions_are_explained_to_the_model():
+    context = build_catalog_context([{**PRODUCTS[0], "origin": "suggested"}], [])
+    assert "SUGGESTION |" in context and SUGGESTIONS_CONTEXT in context and QUOTED_CONTEXT not in context
+
+
+def test_regression_the_model_never_says_that_there_are_no_more_products():
+    assert "never say that there\n  are no more products" in RESPONSE_RULES
+    assert build_messages(None, None, [], [], [], "gracias")[-1]["content"] == LLM_SECURITY_REMINDER

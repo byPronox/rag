@@ -30,7 +30,7 @@ def coverage(query_tokens, text_tokens, fuzzy=False):
 
 
 def product_key(product):
-    return product.get("template_id") or f"variant-{product['variant_id']}"
+    return product.get("template_id") or -product["variant_id"]
 
 
 def _preference(product):

@@ -63,6 +63,8 @@ class ChatRequest(BaseModel):
     session_id: str = Field(..., min_length=1, max_length=100)
     message: str = Field(..., min_length=1, examples=["Busco unos audífonos para correr"])
     company_id: CompanyId
+    reply_to_variant_id: Optional[int] = Field(
+        None, ge=1, description="Producto al que responde el cliente desde su tarjeta")
 
 
 class ChatResponse(BaseModel):

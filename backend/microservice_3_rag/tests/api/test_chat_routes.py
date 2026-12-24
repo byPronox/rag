@@ -3,7 +3,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi import HTTPException
 
-from api.routes.chat import load_history, retrieve_for_chat
+from api.routes.chat import load_history
+from services.chat_retrieval import retrieve_for_chat
 from services.llm_service import LLMUnavailableError
 
 COMPANY = {"company_name": "Gudyz", "system_prompt": "Vende con amabilidad", "llm_model": "openai/gpt-oss-20b",
@@ -16,8 +17,8 @@ PRODUCT = {"variant_id": 1, "template_id": 1, "name": "Redmi Buds", "price": 850
 def setup():
     with patch("api.routes.chat.get_active_company", return_value=COMPANY) as company, \
          patch("api.routes.chat.load_history", return_value=[]) as history, \
-         patch("api.routes.chat.embedding_service.generate_vector", return_value=[0.1]), \
-         patch("api.routes.chat.search_products", return_value=[PRODUCT]) as search, \
+         patch("services.chat_retrieval.embedding_service.generate_vector", return_value=[0.1]), \
+         patch("services.chat_retrieval.search_products", return_value=[PRODUCT]) as search, \
          patch("api.routes.chat.company_categories", return_value=["Tecnologia"]), \
          patch("api.routes.chat.generate_rag_response", return_value=("Te recomiendo Redmi Buds [P1].", 120)) as llm:
         yield {"company": company, "history": history, "search": search, "llm": llm}
@@ -100,7 +101,7 @@ def test_regression_history_is_scoped_and_returns_latest_messages():
     history = load_history(db, 99, "7", "sess-1")
     sql, params = str(db.execute.call_args.args[0]), db.execute.call_args.args[1]
     assert "user_id = :uid" in sql and "company_id = :cid" in sql and "DESC" in sql
-    assert params == {"sid": "sess-1", "uid": 99, "cid": "7", "limit": 6}
+    assert params == {"sid": "sess-1", "uid": 99, "cid": "7", "limit": 20}
     assert history == [("user", "pregunta 2"), ("assistant", "respuesta 2")]
 
 
@@ -137,6 +138,24 @@ def test_regression_reply_without_visible_content_uses_the_fallback(test_client,
     data = post(test_client).json()
     assert data["error"] == "assistant_unavailable" and data["reply"]
     mock_db_session.commit.assert_not_called()
+
+
+def test_the_reply_to_a_product_card_is_saved_with_the_message(test_client, mock_db_session):
+    with patch("services.chat_retrieval.quoted_products", return_value=[PRODUCT]) as quoted:
+        assert post(test_client, message="¿cuántas unidades?", reply_to_variant_id=1).status_code == 200
+    assert quoted.call_args.args[1:] == (99, "7", 1)
+    assert mock_db_session.execute.call_args.args[1]["umsg"] == "↩ Redmi Buds\n¿cuántas unidades?"
+
+
+@pytest.mark.parametrize("variant_id", [0, -1, "abc"])
+def test_invalid_quoted_product_is_rejected(test_client, variant_id):
+    assert post(test_client, reply_to_variant_id=variant_id).status_code == 422
+
+
+def test_the_model_only_receives_the_latest_messages(test_client, setup):
+    setup["history"].return_value = [("user", f"busco silla {number}") for number in range(20)]
+    post(test_client)
+    assert len(setup["llm"].call_args.kwargs["chat_history"]) == 6
 
 
 def test_company_is_validated_before_the_prompt_guard(test_client, setup):

@@ -65,9 +65,10 @@ def tokens_match(query_token, product_token, fuzzy=False):
     return limit > 0 and levenshtein(query_token, product_token, limit) <= limit
 
 
-def clean_description(raw, max_chars=200):
+def clean_description(raw, max_chars=200, with_specifications=False):
     text = re.sub(r"<[^>]+>", " ", raw or "")
-    text = re.split(r"(?i)\b(especificaciones|specifications)\b", text, maxsplit=1)[0]
+    if not with_specifications:
+        text = re.split(r"(?i)\b(especificaciones|specifications)\b", text, maxsplit=1)[0]
     text = _MARKDOWN_NOISE.sub(" ", text)
     text = re.sub(r"\s+", " ", text).strip(" .:-")
     if len(text) > max_chars:

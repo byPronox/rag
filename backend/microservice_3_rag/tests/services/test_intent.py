@@ -1,6 +1,9 @@
 import pytest
 
-from services.intent import is_affirmation, is_follow_up, is_small_talk, search_queries
+from services.intent import (
+    asks_about_shown_products, asks_for_new_products, is_affirmation, is_follow_up, is_open_request, is_small_talk,
+    search_queries,
+)
 
 ASKED = [("user", "audífonos"), ("assistant", "Mira estos:\nRedmi Buds\n¿Buscas algo inalámbrico?")]
 TOLD = [("user", "audífonos"), ("assistant", "Tenemos Redmi Buds.")]
@@ -68,3 +71,32 @@ def test_follow_up_also_searches_with_the_last_real_question():
 def test_new_question_searches_once():
     assert search_queries("busco una lámpara", TOLD) == ["busco una lámpara"]
     assert search_queries("¿y en negro?", []) == ["¿y en negro?"]
+
+
+@pytest.mark.parametrize("message, new, shown, is_open", [
+    ("Que productos me recomiendas?", False, False, True),
+    ("dame una lista porfa", False, False, True),
+    ("muestrame una lista de recomiendaciones no solo 1", False, False, True),
+    ("Y otro producto?", True, True, False),
+    ("muéstrame más opciones", True, True, False),
+    ("muestramelo porfa", False, True, False),
+    ("cuánto cuesta?", False, True, False),
+    ("más barato", False, True, False),
+    ("muéstrame el otro", False, True, False),
+    ("lo tienes en otro color?", False, True, False),
+    ("tienes otros audífonos?", True, False, False),
+    ("recomiéndame algo para mi perro", False, False, False),
+    ("collar de perlas", False, False, False),
+    ("moldes de caramelo", False, False, False),
+    ("hola", False, False, False),
+])
+def test_what_the_customer_refers_to(message, new, shown, is_open):
+    assert (asks_for_new_products(message), asks_about_shown_products(message), is_open_request(message)) == (
+        new, shown, is_open)
+
+
+def test_references_do_not_replace_the_topic():
+    history = [("user", "busco audífonos"), ("assistant", "Mira"), ("user", "¿y en negro?"), ("assistant", "Mira"),
+               ("user", "muestramelo")]
+    assert search_queries("otro?", history) == ["busco audífonos ¿y en negro?"]
+    assert search_queries("dame una lista", []) == []

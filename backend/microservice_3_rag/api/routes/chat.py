@@ -7,12 +7,10 @@ from sqlalchemy import text
 from api.deps import CurrentTenant, DbSession, get_active_company
 from api.schemas import ChatConfigResponse, ChatRequest, ChatResponse, CompanyId
 from config.settings import settings
-from services.embedding_service import embedding_service
-from services.intent import search_queries
+from services.chat_retrieval import retrieve_for_chat
 from services.llm_service import LLMUnavailableError, compose_reply, generate_rag_response
-from services.pgvector_service import chat_params, company_categories, public_product, search_products
+from services.pgvector_service import company_categories, public_product
 from services.prompt_guard import is_prompt_injection
-from services.ranking import best_per_product
 
 log = logging.getLogger("rag.chat")
 router = APIRouter()
@@ -29,7 +27,7 @@ def load_history(db, user_id, company_id, session_id):
         WHERE session_id = :sid AND user_id = :uid AND company_id = :cid
         ORDER BY created_at DESC, id DESC LIMIT :limit
     """), {"sid": session_id, "uid": user_id, "cid": company_id,
-           "limit": settings.CHAT_HISTORY_MESSAGES}).fetchall()
+           "limit": settings.CHAT_MEMORY_MESSAGES}).fetchall()
     return [(role, message) for role, message in reversed(rows)]
 
 
@@ -47,13 +45,9 @@ def save_chat_history(db, session_id, user_id, company_id, message, reply, token
         log.warning("Could not save chat history: %s", type(exc).__name__)
 
 
-def retrieve_for_chat(db, user_id, company_id, message, history):
-    params = chat_params()
-    found = []
-    for query in search_queries(message, history):
-        vector = embedding_service.generate_vector(query)
-        found.extend(search_products(db, user_id, company_id, query, vector, params))
-    return best_per_product(found, params.limit)
+def quoted_message(message, products):
+    quoted = next((product["name"].strip() for product in products if product.get("origin") == "quoted"), None)
+    return f"↩ {quoted}\n{message}" if quoted else message
 
 
 @router.post(
@@ -77,7 +71,7 @@ def chat_interaction(request: ChatRequest, db: DbSession, tenant: CurrentTenant)
         return {**base_response, "reply": settings.CHAT_BLOCKED_MESSAGE, "blocked": True}
 
     history = load_history(db, user_id, company_id, request.session_id)
-    products = retrieve_for_chat(db, user_id, company_id, message, history)
+    products = retrieve_for_chat(db, user_id, company_id, message, history, request.reply_to_variant_id)
     categories = company_categories(db, user_id, company_id)
     db.close()
 
@@ -87,7 +81,7 @@ def chat_interaction(request: ChatRequest, db: DbSession, tenant: CurrentTenant)
             tenant_prompt=company["system_prompt"],
             llm_model=company["llm_model"],
             context_products=products,
-            chat_history=history,
+            chat_history=history[-settings.CHAT_HISTORY_MESSAGES:],
             user_message=message,
             groq_api_key=tenant["groq_api_key"],
             categories=categories,
@@ -100,7 +94,8 @@ def chat_interaction(request: ChatRequest, db: DbSession, tenant: CurrentTenant)
         return {**base_response, "reply": settings.CHAT_FALLBACK_MESSAGE, "error": "assistant_unavailable"}
 
     latency_ms = int((time.perf_counter() - start) * 1000)
-    save_chat_history(db, request.session_id, user_id, company_id, message, reply["plain"], tokens_used, latency_ms)
+    save_chat_history(db, request.session_id, user_id, company_id, quoted_message(message, products),
+                      reply["plain"], tokens_used, latency_ms)
     log.info("chat company=%s products=%d referenced=%d latency_ms=%d",
              company_id, len(products), len(reply["products"]), latency_ms)
     return {

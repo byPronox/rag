@@ -17,7 +17,8 @@ CREATE TABLE global_settings (id INTEGER, groq_api_key TEXT, maintenance_mode BO
 CREATE TABLE user_companies (user_id INTEGER, platform_company_id TEXT, company_name TEXT, system_prompt TEXT,
     selected_llm_model TEXT, welcome_message TEXT, theme_color TEXT, chat_icon TEXT, is_active BOOLEAN);
 CREATE TABLE product_embeddings (variant_id INTEGER, user_id INTEGER, company_id TEXT, category TEXT, stock REAL,
-    price_included REAL, currency TEXT);
+    price_included REAL, currency TEXT, display_name TEXT, template_id INTEGER, sku TEXT, description TEXT,
+    website_url TEXT, image_512_url TEXT, search_keywords TEXT, image_128_url TEXT);
 CREATE TABLE chat_history (id INTEGER PRIMARY KEY, session_id TEXT, user_id INTEGER, company_id TEXT, role TEXT,
     message TEXT, tokens_used INTEGER, latency_ms INTEGER, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE search_history (id INTEGER PRIMARY KEY, user_id INTEGER, company_id TEXT, session_id TEXT,
@@ -43,6 +44,7 @@ def test_client(mock_db_session):
 def sqlite_sessions():
     engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
     with engine.begin() as connection:
+        connection.connection.create_function("strpos", 2, lambda content, name: content.find(name) + 1)
         for statement in filter(str.strip, SCHEMA.split(";")):
             connection.execute(text(statement))
     yield sessionmaker(bind=engine)

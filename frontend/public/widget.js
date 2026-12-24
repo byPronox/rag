@@ -41,8 +41,10 @@
     const lang = (document.documentElement.lang || navigator.language || 'en').toLowerCase();
     const labels = lang.startsWith('es')
         ? { viewProduct: 'Ver producto', back: 'Volver', inStock: 'Disponible', outOfStock: 'Agotado', newChat: 'Nuevo chat',
+            reply: 'Responder', ask: 'Preguntar', cancel: 'Cancelar', askAbout: 'Pregunta por este producto...',
             error: 'No pude conectarme con el asistente. Intenta de nuevo en un momento.' }
         : { viewProduct: 'View product', back: 'Back', inStock: 'In stock', outOfStock: 'Out of stock', newChat: 'New chat',
+            reply: 'Reply', ask: 'Ask', cancel: 'Cancel', askAbout: 'Ask about this product...',
             error: "I couldn't reach the assistant. Please try again in a moment." };
 
     // Valores por defecto
@@ -60,6 +62,7 @@
         Send: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>`,
         Close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`,
         NewChat: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></svg>`,
+        Reply: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 18v-2a4 4 0 0 0-4-4H4"/><path d="m9 17-5-5 5-5"/></svg>`,
         ChevronRight: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`,
         ArrowLeft: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>`,
         External: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>`,
@@ -125,7 +128,16 @@
 
         /* Lista compacta de productos dentro de la burbuja */
         .rag-products { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; white-space: normal; }
-        .rag-product { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px; border-radius: 12px; border: 1px solid #e5e7eb; background: #ffffff; cursor: pointer; text-align: left; font-family: inherit; transition: background 0.15s, border-color 0.15s; }
+        .rag-product-row { display: flex; align-items: center; gap: 4px; margin-left: -8px; }
+        .rag-reply-btn, .rag-quote-cancel { background: transparent; border: none; color: #6b7280; cursor: pointer; padding: 6px; border-radius: 50%; display: flex; flex-shrink: 0; transition: background 0.15s, color 0.15s; }
+        .rag-reply-btn:hover, .rag-quote-cancel:hover { background: #e5e7eb; color: #111827; }
+        .rag-reply-btn svg, .rag-quote-cancel svg { width: 16px; height: 16px; }
+        .rag-quote { display: flex; align-items: center; gap: 8px; margin: 0 -6px 6px; padding: 6px; border-radius: 8px; border-left: 2px solid rgba(255,255,255,0.8); background: rgba(255,255,255,0.2); font-size: 12px; line-height: 1.35; white-space: normal; }
+        .rag-quote svg { width: 14px; height: 14px; flex-shrink: 0; }
+        .rag-quote span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+        #rag-quote-bar { display: flex; align-items: center; gap: 8px; margin: 10px 16px; padding: 6px; border-radius: 8px; border-left: 4px solid ${color}; background: #f3f4f6; }
+        #rag-quote-bar[hidden] { display: none; }
+        .rag-product { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 6px; border-radius: 12px; border: 1px solid #e5e7eb; background: #ffffff; cursor: pointer; text-align: left; font-family: inherit; transition: background 0.15s, border-color 0.15s; }
         .rag-product:hover { background: #f9fafb; border-color: ${color}60; }
         .rag-product:hover .rag-product-chevron { transform: translateX(2px); }
         .rag-product-thumb { width: 40px; height: 40px; border-radius: 8px; background: #f3f4f6; border: 1px solid #e5e7eb; display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; color: #9ca3af; }
@@ -135,7 +147,7 @@
         .rag-product-name { margin: 0; font-size: 12px; font-weight: 500; color: #111827; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .rag-product-meta { display: flex; align-items: center; gap: 6px; }
         .rag-product-price { font-size: 12px; font-weight: 600; color: ${color}; }
-        .rag-badge-out { font-size: 10px; padding: 0 6px; border-radius: 4px; background: #e5e7eb; color: #6b7280; }
+        .rag-badge-out { white-space: nowrap; font-size: 10px; padding: 0 6px; border-radius: 4px; background: #e5e7eb; color: #6b7280; }
         .rag-product-chevron { width: 16px; height: 16px; color: #9ca3af; flex-shrink: 0; transition: transform 0.15s; }
 
         /* Vista de detalle (ocupa todo el chat) */
@@ -157,8 +169,11 @@
         .rag-detail-stock { font-size: 12px; font-weight: 500; color: #059669; }
         .rag-detail-stock.out { color: #6b7280; }
         .rag-detail-desc { margin: 0; font-size: 14px; line-height: 1.6; color: #4b5563; white-space: pre-line; }
-        .rag-detail-footer { padding: 12px 16px; border-top: 1px solid #e5e7eb; background: #f9fafb; }
-        .rag-detail-cta { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 40px; border-radius: 9999px; background: ${color}; color: white; font-size: 14px; font-weight: 500; text-decoration: none; box-shadow: 0 2px 6px ${color}50; transition: transform 0.2s; }
+        .rag-detail-ask { display: flex; align-items: center; justify-content: center; gap: 8px; flex: 1; height: 40px; border-radius: 9999px; border: 1px solid #d1d5db; background: #ffffff; color: #111827; font-size: 14px; font-weight: 500; font-family: inherit; cursor: pointer; }
+        .rag-detail-ask:hover { background: #f3f4f6; }
+        .rag-detail-ask svg { width: 16px; height: 16px; }
+        .rag-detail-footer { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid #e5e7eb; background: #f9fafb; }
+        .rag-detail-cta { display: flex; align-items: center; justify-content: center; gap: 8px; flex: 1; height: 40px; border-radius: 9999px; background: ${color}; color: white; font-size: 14px; font-weight: 500; text-decoration: none; box-shadow: 0 2px 6px ${color}50; transition: transform 0.2s; }
         .rag-detail-cta:hover { transform: scale(1.02); }
         .rag-detail-cta svg { width: 16px; height: 16px; }
         .rag-detail-cta.disabled { opacity: 0.5; pointer-events: none; }
@@ -211,6 +226,7 @@
                 </div>
             </div>
             <div id="rag-chat-messages"></div>
+            <div id="rag-quote-bar" hidden></div>
             <div id="rag-chat-input-container">
                 <input type="text" id="rag-chat-input" placeholder="Type your message..." maxlength="1000">
                 <button id="rag-chat-send" aria-label="Send">${icons.Send}</button>
@@ -228,6 +244,8 @@
     const sendBtn = document.getElementById('rag-chat-send');
     const input = document.getElementById('rag-chat-input');
     const messages = document.getElementById('rag-chat-messages');
+    const quoteBar = document.getElementById('rag-quote-bar');
+    const placeholder = input.placeholder;
 
     // Lógica de apertura/cierre
     let isOpen = false;
@@ -288,6 +306,31 @@
         return box;
     };
 
+    // Responder a un producto: la tarjeta elegida queda encima del campo de texto hasta enviar o cancelar
+    let quoted = null;
+    const setQuote = (product) => {
+        quoted = product;
+        quoteBar.hidden = !product;
+        quoteBar.replaceChildren();
+        input.placeholder = product ? labels.askAbout : placeholder;
+        if (!product) return;
+        const info = el('div', 'rag-product-info');
+        info.append(el('p', 'rag-product-name', product.name),
+            el('span', 'rag-product-price', formatPrice(product.price, product.currency)));
+        const cancel = el('button', 'rag-quote-cancel');
+        cancel.type = 'button';
+        cancel.title = labels.cancel;
+        cancel.setAttribute('aria-label', labels.cancel);
+        cancel.innerHTML = icons.Close;
+        cancel.onclick = () => { setQuote(null); input.focus(); };
+        quoteBar.append(imageBox('rag-product-thumb', product.image_128_url || product.image_url, product.name), info, cancel);
+    };
+    const replyTo = (product) => {
+        closeDetail();
+        setQuote(product);
+        input.focus();
+    };
+
     // 7. Vista de detalle: ocupa todo el chat con zoom, botón "Ver producto" y "Volver"
     let detailView = null;
     function closeDetail() {
@@ -333,7 +376,12 @@
         } else {
             cta.classList.add('disabled');
         }
-        footer.appendChild(cta);
+        const ask = el('button', 'rag-detail-ask');
+        ask.type = 'button';
+        ask.innerHTML = icons.Reply;
+        ask.appendChild(document.createTextNode(labels.ask));
+        ask.onclick = () => replyTo(product);
+        footer.append(ask, cta);
 
         detailView.append(header, body, footer);
         win.appendChild(detailView);
@@ -356,7 +404,15 @@
             chevron.innerHTML = icons.ChevronRight;
             item.append(info, chevron);
             item.onclick = () => openDetail(product);
-            list.appendChild(item);
+            const reply = el('button', 'rag-reply-btn');
+            reply.type = 'button';
+            reply.title = labels.reply;
+            reply.setAttribute('aria-label', labels.reply + ': ' + product.name);
+            reply.innerHTML = icons.Reply;
+            reply.onclick = () => replyTo(product);
+            const row = el('div', 'rag-product-row');
+            row.append(reply, item);
+            list.appendChild(row);
         });
         return list;
     }
@@ -377,6 +433,12 @@
         // Burbuja
         const bubble = document.createElement('div');
         bubble.className = `rag-bubble ${isUser ? 'rag-bubble-user' : 'rag-bubble-bot'}${products.length ? ' rag-bubble-wide' : ''}`;
+        if (isUser && msg.quote) {
+            const quote = el('div', 'rag-quote');
+            quote.innerHTML = icons.Reply;
+            quote.appendChild(el('span', '', msg.quote));
+            bubble.appendChild(quote);
+        }
         if (msg.text) bubble.appendChild(document.createTextNode(msg.text));
         if (products.length) {
             bubble.appendChild(productList(products));
@@ -417,6 +479,7 @@
         closeDetail();
         messages.replaceChildren();
         newChatBtn.hidden = true;
+        setQuote(null);
         setSending(false);
         input.value = '';
         showWelcome();
@@ -429,8 +492,10 @@
         const session = sessionId;
         setSending(true);
 
-        addMessage({ role: 'user', text: text });
+        const product = quoted;
+        addMessage({ role: 'user', text: text, quote: product ? product.name : undefined });
         input.value = '';
+        setQuote(null);
 
         // Inyectar el HTML de "Pensando"
         const typingRow = document.createElement('div');
@@ -459,7 +524,8 @@
                 body: JSON.stringify({
                     message: text,
                     session_id: session,
-                    company_id: localConfig.companyId
+                    company_id: localConfig.companyId,
+                    reply_to_variant_id: product ? product.variant_id : undefined
                 })
             });
             if (!response.ok) throw new Error('HTTP ' + response.status);
@@ -492,6 +558,10 @@
     sendBtn.onclick = sendMessage;
     input.onkeydown = (e) => { if (e.key === 'Enter') sendMessage(); };
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && isOpen) { detailView ? closeDetail() : toggle(); }
+        if (e.key === 'Escape' && isOpen) {
+            if (detailView) closeDetail();
+            else if (quoted) setQuote(null);
+            else toggle();
+        }
     });
 })();

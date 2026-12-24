@@ -9,11 +9,16 @@ MIN_FUZZY_CHARS = 4
 
 _TENANT_CATALOG = "user_id = :user_id AND company_id IN (:company_id, 'global')"
 
-_CANDIDATE_COLUMNS = """
+_PRODUCT_COLUMNS = """
     variant_id, template_id, sku, display_name, description, price_included, currency, stock,
-    category, website_url, image_512_url, company_id, search_keywords, image_128_url,
-    1 - (embedding <=> CAST(:vector AS vector)) AS similarity
+    category, website_url, image_512_url, company_id, search_keywords, image_128_url
 """
+
+_CANDIDATE_COLUMNS = f"{_PRODUCT_COLUMNS}, 1 - (embedding <=> CAST(:vector AS vector)) AS similarity"
+
+_PRODUCT_KEY = "COALESCE(template_id, -variant_id)"
+MIN_NAME_CHARS = 4
+MAX_VARIANTS = 4
 
 _MATCHED_WORDS = """
     (SELECT count(*) FROM unnest(CAST(:patterns AS text[])) AS w(pattern) WHERE search_text LIKE w.pattern)
@@ -64,7 +69,7 @@ def _lexical_condition(has_fuzzy_tokens):
     return condition
 
 
-def _candidate(row):
+def _product(row):
     return {
         "variant_id": row[0],
         "template_id": row[1],
@@ -80,8 +85,11 @@ def _candidate(row):
         "company_id": row[11],
         "keywords": list(row[12] or []),
         "image_128_url": row[13],
-        "similarity": float(row[14]),
     }
+
+
+def _candidate(row):
+    return {**_product(row), "similarity": float(row[14])}
 
 
 def fetch_candidates(db, user_id, company_id, query, query_vector, filters=None, candidates=None):
@@ -115,6 +123,56 @@ def fetch_candidates(db, user_id, company_id, query, query_vector, filters=None,
 def search_products(db, user_id, company_id, query, query_vector, params, filters=None):
     candidates = fetch_candidates(db, user_id, company_id, query, query_vector, filters)
     return rank_products(query, candidates, params)
+
+
+def _names_in(message, products):
+    found = []
+    for product in products:
+        name = product["name"].strip()
+        position = message.find(name)
+        if position >= 0:
+            found.append((position, product))
+            message = message.replace(name, "\0" * len(name))
+    return [product for _, product in sorted(found, key=lambda item: item[0])]
+
+
+def mentioned_products(db, user_id, company_id, messages):
+    rows = db.execute(text(f"""
+        SELECT {_PRODUCT_COLUMNS} FROM product_embeddings
+        WHERE {_TENANT_CATALOG} AND length(trim(display_name)) >= :min_chars
+          AND strpos(:conversation, trim(display_name)) > 0
+        ORDER BY length(trim(display_name)) DESC, stock DESC, variant_id
+    """), {"user_id": user_id, "company_id": company_id, "min_chars": MIN_NAME_CHARS,
+           "conversation": "\n".join(messages)}).fetchall()
+    products = [_product(row) for row in rows]
+    return [found for message in reversed(messages) if (found := _names_in(message, products))]
+
+
+def quoted_products(db, user_id, company_id, variant_id):
+    rows = db.execute(text(f"""
+        SELECT {_PRODUCT_COLUMNS} FROM product_embeddings
+        WHERE {_TENANT_CATALOG} AND (variant_id = :variant_id OR template_id = (
+            SELECT template_id FROM product_embeddings WHERE {_TENANT_CATALOG} AND variant_id = :variant_id))
+        ORDER BY (variant_id = :variant_id) DESC, (stock > 0) DESC, variant_id LIMIT :limit
+    """), {"user_id": user_id, "company_id": company_id, "variant_id": variant_id,
+           "limit": MAX_VARIANTS + 1}).fetchall()
+    return [_product(row) for row in rows]
+
+
+def suggested_products(db, user_id, company_id, excluded_keys, limit):
+    rows = db.execute(text(f"""
+        WITH available AS (
+            SELECT DISTINCT ON ({_PRODUCT_KEY}) {_PRODUCT_COLUMNS} FROM product_embeddings
+            WHERE {_TENANT_CATALOG} AND stock > 0 AND price_included > 0
+              AND NOT {_PRODUCT_KEY} = ANY(CAST(:excluded AS int[]))
+            ORDER BY {_PRODUCT_KEY}, stock DESC
+        )
+        SELECT {_PRODUCT_COLUMNS} FROM (
+            SELECT *, row_number() OVER (PARTITION BY category ORDER BY random()) AS turn FROM available
+        ) AS varied
+        ORDER BY turn, random() LIMIT :limit
+    """), {"user_id": user_id, "company_id": company_id, "excluded": excluded_keys, "limit": limit}).fetchall()
+    return [_product(row) for row in rows]
 
 
 def public_product(product, with_description=False):

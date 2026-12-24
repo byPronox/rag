@@ -1,8 +1,8 @@
 from unittest.mock import MagicMock, patch
 
 from services.pgvector_service import (
-    catalog_filters, chat_params, company_categories, fetch_candidates, public_product, search_params,
-    search_products,
+    catalog_filters, chat_params, company_categories, fetch_candidates, mentioned_products, public_product,
+    search_params, search_products, suggested_products,
 )
 
 ROW = (1, 50, "SKU1", "Audífonos Pro", "desc", 15.5, "COP", 10, "Tecnologia", "https://p/1", "img.jpg", "7",
@@ -123,3 +123,30 @@ def test_catalog_filters_of_an_empty_catalog():
     db.execute.return_value.fetchone.return_value = None
     db.execute.return_value.fetchall.return_value = []
     assert catalog_filters(db, 3, "7") == {"categories": [], "min_price": None, "max_price": None, "currency": None}
+
+
+PRODUCT_ROW = ROW[:14]
+
+
+def catalog_db(*rows):
+    db = MagicMock()
+    db.execute.return_value.fetchall.return_value = [
+        (variant_id, 1, "S", name, *PRODUCT_ROW[4:]) for variant_id, name in rows]
+    return db
+
+
+def test_mentioned_products_are_grouped_by_message_newest_first():
+    db = catalog_db((1, "Camiseta azul grande"), (2, "Camiseta"), (3, " Gorra "))
+    groups = mentioned_products(db, 5, "7", ["Gorra y luego Camiseta azul grande", "hola", "Camiseta, Gorra"])
+    assert [[product["variant_id"] for product in group] for group in groups] == [[2, 3], [3, 1]]
+    sql, params = str(db.execute.call_args.args[0]), db.execute.call_args.args[1]
+    assert "user_id = :user_id AND company_id IN (:company_id, 'global')" in sql
+    assert params["user_id"] == 5 and params["company_id"] == "7"
+
+
+def test_suggestions_are_available_products_of_the_store():
+    db = catalog_db((1, "Gorra"))
+    assert suggested_products(db, 5, "7", [9], 3)[0]["name"] == "Gorra"
+    sql, params = str(db.execute.call_args.args[0]), db.execute.call_args.args[1]
+    assert "user_id = :user_id AND company_id IN (:company_id, 'global')" in sql and "stock > 0" in sql
+    assert params == {"user_id": 5, "company_id": "7", "excluded": [9], "limit": 3}
