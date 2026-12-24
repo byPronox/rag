@@ -9,13 +9,20 @@ from config.settings import settings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
+GATEWAY_PATH = "/rag"
+
 ERROR_RESPONSES = {
     401: {"model": ErrorResponse, "description": "API Key ausente, inválida o inactiva"},
     404: {"model": ErrorResponse, "description": "Compañía inexistente, desactivada o de otro tenant"},
     503: {"model": ErrorResponse, "description": "Servicio en mantenimiento"},
 }
 
-app = FastAPI(title="SaaS RAG - Inference & Search API", version="1.2.0")
+app = FastAPI(
+    title="SaaS RAG - Inference & Search API",
+    version="1.2.0",
+    root_path=GATEWAY_PATH,
+    servers=[{"url": GATEWAY_PATH}],
+)
 
 app.add_middleware(
     CORSMiddleware,

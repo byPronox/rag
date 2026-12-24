@@ -15,6 +15,8 @@ from schemas.pydantic_models import MessageResponse
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("core.main")
 
+GATEWAY_PATH = "/core"
+
 if not settings.FRONTEND_URLS:
     logger.warning("FRONTEND_URLS no está configurado: el panel no podrá usar la API.")
 
@@ -30,6 +32,8 @@ async def lifespan(_: FastAPI):
 app = FastAPI(
     title="SaaS RAG - Core API",
     version="1.0.0",
+    root_path=GATEWAY_PATH,
+    servers=[{"url": GATEWAY_PATH}],
     lifespan=lifespan,
     dependencies=[Depends(verify_request_origin)],
 )

@@ -53,6 +53,12 @@ def test_regression_every_endpoint_is_documented():
                 assert operation["security"] == [{"APIKeyHeader": []}]
 
 
+def test_regression_swagger_loads_its_definition_behind_the_gateway():
+    assert "url: '/rag/openapi.json'" in client.get("/docs").text
+    for address in ("/openapi.json", "/rag/openapi.json"):
+        assert client.get(address).json()["servers"] == [{"url": "/rag"}]
+
+
 def test_regression_missing_api_key_is_unauthorized():
     assert client.get("/api/v1/chat/config?company_id=1").status_code == 401
 
