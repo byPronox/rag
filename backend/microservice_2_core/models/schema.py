@@ -87,6 +87,7 @@ class ProductEmbedding(Base):
     tax_percent = Column(Numeric)
     currency = Column(String(10))
     stock = Column(Numeric)
+    allow_out_of_stock_order = Column(Boolean, nullable=False, default=False, server_default=false())
     category = Column(String(100))
     website_url = Column(Text)
     image_128_url = Column(Text)
@@ -141,6 +142,19 @@ class ChatHistory(Base):
     tokens_used = Column(Integer, default=0)
     latency_ms = Column(Integer, default=0)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProductClick(Base):
+    __tablename__ = "product_clicks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    company_id = Column(String(100), nullable=False)
+    session_id = Column(String(100))
+    variant_id = Column(Integer, nullable=False)
+    product_name = Column(Text)
+    source = Column(String(20), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
 class GlobalSetting(Base):

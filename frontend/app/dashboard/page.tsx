@@ -8,6 +8,7 @@ import {
   Download,
   History,
   MessageSquare,
+  MousePointerClick,
   Package,
   PackageX,
   Search,
@@ -16,7 +17,7 @@ import {
 } from "lucide-react"
 import { Notice } from "@/components/panel/notice"
 import { PeriodSelect } from "@/components/panel/period-select"
-import { QueryList } from "@/components/panel/query-list"
+import { QueryList, TopProductList } from "@/components/panel/query-list"
 import { RecentActivity } from "@/components/panel/recent-activity"
 import { StatCard } from "@/components/panel/stat-card"
 import { ChatActivityChart, SearchVolumeChart } from "@/components/panel/usage-charts"
@@ -96,15 +97,15 @@ export default function DashboardPage() {
       {!metrics ? (
         isLoading && (
           <>
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-32 w-full" />)}
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-32 w-full" />)}
             </div>
             <Skeleton className="h-80 w-full" />
           </>
         )
       ) : (
         <div className={`space-y-6 transition-opacity ${isLoading ? "opacity-50" : ""}`}>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
               title="Synced Products"
               value={formatNumber(metrics.catalog.products)}
@@ -147,6 +148,20 @@ export default function DashboardPage() {
               hint={`${formatDuration(metrics.totals.avg_chat_latency_ms)} average response`}
               trend={previous ? { current: metrics.totals.chats, previous: previous.chats } : undefined}
             />
+            <StatCard
+              title="Clicks from Search"
+              value={formatNumber(metrics.totals.clicks_from_search)}
+              icon={MousePointerClick}
+              hint="Products opened in the store"
+              trend={previous ? { current: metrics.totals.clicks_from_search, previous: previous.clicks_from_search } : undefined}
+            />
+            <StatCard
+              title="Clicks from Chat"
+              value={formatNumber(metrics.totals.clicks_from_chat)}
+              icon={MousePointerClick}
+              hint="Products opened in the store"
+              trend={previous ? { current: metrics.totals.clicks_from_chat, previous: previous.clicks_from_chat } : undefined}
+            />
           </div>
 
           <div className="grid gap-6 lg:grid-cols-2">
@@ -154,7 +169,7 @@ export default function DashboardPage() {
             <ChatActivityChart timeline={metrics.timeline} bucket={metrics.bucket} />
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid gap-6 lg:grid-cols-3">
             <QueryList
               title="Top Search Queries"
               description="Most frequent searches in this period"
@@ -167,6 +182,7 @@ export default function DashboardPage() {
               emptyText="Every search returned products."
               queries={metrics.queries_without_results}
             />
+            <TopProductList products={metrics.top_products} />
           </div>
 
           <div className="grid gap-6 lg:grid-cols-2">

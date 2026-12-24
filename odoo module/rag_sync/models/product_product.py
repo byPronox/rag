@@ -11,6 +11,7 @@ RAG_TRIGGER_FIELDS = VISIBILITY_FIELDS | {
     'name', 'default_code', 'lst_price', 'list_price', 'description_ecommerce', 'description_sale',
     'categ_id', 'taxes_id', 'company_id', 'image_1920', 'image_variant_1920',
     'accessory_product_ids', 'alternative_product_ids', 'product_template_attribute_value_ids',
+    'allow_out_of_stock_order',
 }
 
 

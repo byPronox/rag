@@ -7,7 +7,7 @@ import {
 } from "lucide-react"
 import { useAuth } from "@/lib/auth-context"
 import { useCompany } from "@/lib/company-context"
-import { getCompanyConfig, sendRagMessage, RagProduct } from "@/lib/api"
+import { getCompanyConfig, sendRagMessage, trackProductClick, RagProduct } from "@/lib/api"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import Link from "next/link"
@@ -29,7 +29,7 @@ const LABELS = {
         reply: "Responder", ask: "Preguntar", cancel: "Cancelar", askAbout: "Pregunta por este producto...",
         scrollDown: "Ir al final",
         connectionError: "No pude conectarme con el asistente. Intenta de nuevo en un momento." },
-  en: { viewProduct: "View product", back: "Back", inStock: "In stock", outOfStock: "Out of stock", newChat: "New chat",
+  en: { viewProduct: "View product", back: "Back", inStock: "Available", outOfStock: "Out of stock", newChat: "New chat",
         reply: "Reply", ask: "Ask", cancel: "Cancel", askAbout: "Ask about this product...",
         scrollDown: "Scroll to bottom",
         connectionError: "I couldn't reach the assistant. Please try again in a moment." },
@@ -129,8 +129,9 @@ function ProductList({ products, color, onSelect, onReply, labels }: {
   )
 }
 
-function ProductDetail({ product, color, onClose, onReply, labels }: {
-  product: RagProduct; color: string; onClose: () => void; onReply: (p: RagProduct) => void; labels: typeof LABELS.es
+function ProductDetail({ product, color, onClose, onReply, onOpen, labels }: {
+  product: RagProduct; color: string; onClose: () => void; onReply: (p: RagProduct) => void
+  onOpen: (p: RagProduct) => void; labels: typeof LABELS.es
 }) {
   return (
     <div className="absolute inset-0 z-20 bg-background flex flex-col animate-in fade-in zoom-in-95 duration-200">
@@ -170,7 +171,14 @@ function ProductDetail({ product, color, onClose, onReply, labels }: {
           <Reply className="w-4 h-4" /> {labels.ask}
         </Button>
         {product.url ? (
-          <a href={product.url} target="_blank" rel="noopener noreferrer" className="flex-1">
+          <a
+            href={product.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex-1"
+            onClick={() => onOpen(product)}
+            onAuxClick={(event) => event.button === 1 && onOpen(product)}
+          >
             <Button className="w-full rounded-full h-10 text-white shadow-md gap-2" style={{ backgroundColor: color }}>
               {labels.viewProduct} <ExternalLink className="w-4 h-4" />
             </Button>
@@ -305,6 +313,16 @@ export function ChatWidget() {
     setSelectedProduct(null)
     setQuotedProduct(product)
     inputRef.current?.focus()
+  }
+
+  const openInStore = (product: RagProduct) => {
+    if (!activeCompany) return
+    trackProductClick({
+      company_id: activeCompany.company_id,
+      variant_id: product.variant_id,
+      source: "chat",
+      session_id: sessionIdRef.current,
+    }, (user as any)?.api_key)
   }
 
   const handleSend = async () => {
@@ -478,7 +496,7 @@ export function ChatWidget() {
           </div>
 
           {selectedProduct && (
-            <ProductDetail product={selectedProduct} color={config.color} labels={labels} onReply={replyToProduct} onClose={() => setSelectedProduct(null)} />
+            <ProductDetail product={selectedProduct} color={config.color} labels={labels} onReply={replyToProduct} onOpen={openInStore} onClose={() => setSelectedProduct(null)} />
           )}
         </div>
       )}

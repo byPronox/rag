@@ -109,6 +109,9 @@ class UsageTotals(BaseModel):
     searches_without_results: int
     search_success_rate: float | None
     avg_search_latency_ms: int | None
+    clicks: int
+    clicks_from_search: int
+    clicks_from_chat: int
 
 
 class TimelinePoint(BaseModel):
@@ -116,6 +119,7 @@ class TimelinePoint(BaseModel):
     chats: int
     searches: int
     searches_without_results: int
+    clicks: int
 
 
 class QueryStats(BaseModel):
@@ -124,10 +128,17 @@ class QueryStats(BaseModel):
     similarity: int | None
 
 
+class ProductStats(BaseModel):
+    variant_id: int
+    name: str | None
+    clicks: int
+
+
 class TenantActivity(BaseModel):
     email: str
     chats: int
     searches: int
+    clicks: int
     tokens: int
 
 
@@ -139,6 +150,7 @@ class UsageReport(BaseModel):
     timeline: list[TimelinePoint]
     top_queries: list[QueryStats]
     queries_without_results: list[QueryStats]
+    top_products: list[ProductStats]
 
 
 class SystemMetricsResponse(UsageReport):
@@ -217,6 +229,7 @@ class CatalogProduct(BaseModel):
     price: float | None
     currency: str | None
     stock: float | None
+    allow_out_of_stock_order: bool
     category: str | None
     website_url: str | None
     image_128_url: str | None

@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useRef, useEffect } from "react"
-import { testSemanticSearch, SearchResult } from "@/lib/api"
+import { testSemanticSearch, trackProductClick, SearchResult } from "@/lib/api"
 import { useAuth } from "@/lib/auth-context"
 import { useCompany } from "@/lib/company-context"
 import { Spinner } from "@/components/ui/spinner"
@@ -20,6 +20,7 @@ export default function DemoPage() {
   const [hasSearched, setHasSearched] = useState(false)
   const [showAuthCTA, setShowAuthCTA] = useState(false)
   const sessionIdRef = useRef<string>("")
+  const searchedCompanyRef = useRef<string>("")
 
   useEffect(() => {
     sessionIdRef.current = 'demo_search_' + Date.now()
@@ -60,6 +61,7 @@ export default function DemoPage() {
 
       // Pasamos la llave real al Microservicio 3
       const results = await testSemanticSearch(query, activeCompany.company_id, userApiKey, sessionIdRef.current)
+      searchedCompanyRef.current = activeCompany.company_id
       setSearchResults(results)
     } catch (error) {
       console.error("[RAG Error] Search failed:", error)
@@ -67,6 +69,15 @@ export default function DemoPage() {
     } finally {
       setIsSearching(false)
     }
+  }
+
+  const handleOpenProduct = (product: { id: string }) => {
+    trackProductClick({
+      company_id: searchedCompanyRef.current,
+      variant_id: Number(product.id),
+      source: "search",
+      session_id: sessionIdRef.current,
+    }, (user as any)?.api_key)
   }
 
   if (isAuthLoading) {
@@ -89,6 +100,7 @@ export default function DemoPage() {
           isSearching={isSearching} 
           hasSearched={hasSearched} 
           showAuthCTA={showAuthCTA}
+          onOpenProduct={handleOpenProduct}
         />
       </main>
       

@@ -40,6 +40,18 @@ def test_dedupe_prefers_variant_with_stock():
     assert ids(rank_products("cama", candidates, PARAMS)) == [2]
 
 
+def test_dedupe_prefers_the_variant_that_can_be_ordered():
+    sold_out = product(1, 0.65, "Cama (Verde)", stock=0, template_id=7)
+    on_request = {**product(2, 0.60, "Cama (Gris)", stock=0, template_id=7), "allow_out_of_stock_order": True}
+    assert ids(rank_products("cama", [sold_out, on_request], PARAMS)) == [2]
+
+
+def test_regression_products_sold_without_stock_are_not_penalized():
+    on_request = {**product(1, 0.60, "Producto A", stock=0), "allow_out_of_stock_order": True}
+    result = rank_products("producto", [on_request, product(2, 0.58, "Producto B", stock=3)], PARAMS)
+    assert ids(result) == [1, 2]
+
+
 def test_category_query_accepts_products_below_semantic_floor():
     candidates = [product(1, 0.42, "Batería externa", "Tecnologia"), product(2, 0.36, "Escurridor", "Cocina"),
                   product(3, 0.30, "Trípode Selfie", "Tecnologia"), product(4, 0.20, "Labial", "Belleza")]

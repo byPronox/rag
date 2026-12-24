@@ -17,11 +17,23 @@ class TestProducts(RagCase):
             'variant_id': self.variant.id, 'template_id': self.product.id, 'sku': 'SKU1', 'display_name': 'Olla',
             'company_id': str(self.company.id), 'company_name': self.company.name, 'description': 'Olla',
             'accessories': '', 'alternatives': '', 'category': 'Cocina', 'stock': 0.0,
+            'allow_out_of_stock_order': True,
             'website_url': f'https://store.test{self.product.website_url}',
             'image_128_url': f'{images}128', 'image_512_url': f'{images}512', 'image_1920_url': f'{images}1920',
             'currency': self.company.currency_id.name,
             'price_excluded': 10.0, 'price_included': 10.0, 'tax_percent': 0.0,
         })
+
+    def test_message_says_if_the_product_is_sold_without_stock(self):
+        for allowed in (False, True):
+            message, = self.published_after(lambda allowed=allowed: self.product.write(
+                {'allow_out_of_stock_order': allowed}))
+            self.assertIs(message['allow_out_of_stock_order'], allowed)
+
+    def test_consumables_are_always_sold_without_stock(self):
+        message, = self.published_after(lambda: self.new_product(
+            'Tornillo', type='consu', allow_out_of_stock_order=False))
+        self.assertEqual((message['stock'], message['allow_out_of_stock_order']), (0.0, True))
 
     def test_new_product_is_sent(self):
         message, = self.published_after(lambda: self.new_product('Sartén'))

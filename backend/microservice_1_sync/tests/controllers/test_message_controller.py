@@ -41,6 +41,20 @@ def test_unchanged_text_reuses_the_vector(worker, db, vector):
     vector.assert_not_called()
 
 
+@pytest.mark.parametrize("sent, saved", [({"allow_out_of_stock_order": True}, True),
+                                         ({"allow_out_of_stock_order": False}, False), ({}, False)])
+def test_products_sold_without_stock_are_saved_without_a_new_vector(worker, db, vector, sent, saved):
+    stored = product_text.compute_content_hash(product_text.build_embedding_text(PRODUCT, "Product Name"))
+    db.cur.fetchone.side_effect = [(99,), (True,), (stored, None, None), None]
+
+    worker.receive({**PRODUCT, **sent})
+
+    sql, product = executed(db.cur)[-1]
+    assert "allow_out_of_stock_order = %(allow_out_of_stock_order)s" in sql
+    assert product["allow_out_of_stock_order"] is saved
+    vector.assert_not_called()
+
+
 def test_regression_new_model_rebuilds_the_vector(worker, db, vector):
     with patch.object(Config, "EMBEDDING_MODEL", "old-model"):
         stored = product_text.compute_content_hash("Product Name.")

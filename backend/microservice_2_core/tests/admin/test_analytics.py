@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from models.schema import ChatHistory, ProductEmbedding, ProductSyncVersion, SearchHistory
+from models.schema import ChatHistory, ProductClick, ProductEmbedding, ProductSyncVersion, SearchHistory
 
 METRICS = "/api/v1/admin/metrics"
 OVERVIEW = "/api/v1/admin/overview"
@@ -24,6 +24,11 @@ def _search(when, query="audifonos", results=3, score=0.8, latency=40):
                          latency_ms=latency, created_at=when)
 
 
+def _click(when, variant_id=1, name="Lampara", source="search", user_id=TENANT_ID):
+    return ProductClick(user_id=user_id, company_id="1", variant_id=variant_id, product_name=name, source=source,
+                        created_at=when)
+
+
 @pytest.fixture
 def usage(db):
     db.add_all([
@@ -35,6 +40,10 @@ def usage(db):
         _search(NOW - timedelta(seconds=10), query="olla magica", results=0, score=None),
         _search(NOW - timedelta(seconds=10), query="  ", results=0, score=None),
         _search(NOW - timedelta(days=9), query="lampara", results=None, score=None, latency=None),
+        _click(NOW - timedelta(seconds=30)),
+        _click(NOW - timedelta(seconds=20), name="Lampara LED", source="chat"),
+        _click(NOW - timedelta(seconds=10), variant_id=2, name="Olla"),
+        _click(NOW - timedelta(days=9)),
     ])
     db.commit()
 
@@ -47,7 +56,7 @@ def test_tokens_and_latency_come_from_the_assistant_answers(admin, usage):
     assert metrics["totals"]["tokens"] == 1500
     assert metrics["totals"]["avg_chat_latency_ms"] == 2000
     assert metrics["tenant_activity"] == [
-        {"email": "tenant@shop.com", "chats": 2, "searches": 4, "tokens": 1500}]
+        {"email": "tenant@shop.com", "chats": 2, "searches": 4, "clicks": 3, "tokens": 1500}]
 
 
 def test_search_success_rate_uses_the_recorded_results(admin, usage):
@@ -56,6 +65,27 @@ def test_search_success_rate_uses_the_recorded_results(admin, usage):
     assert (totals["searches"], totals["searches_without_results"]) == (4, 2)
     assert totals["search_success_rate"] == 50.0
     assert totals["avg_search_latency_ms"] == 40
+
+
+def test_clicks_show_where_they_come_from_and_the_products_with_most_visits(admin, usage):
+    metrics = admin.get(METRICS).json()
+
+    totals = metrics["totals"]
+    assert (totals["clicks"], totals["clicks_from_search"], totals["clicks_from_chat"]) == (3, 2, 1)
+    assert metrics["previous_totals"]["clicks"] == 1
+    assert metrics["top_products"] == [
+        {"variant_id": 1, "name": "Lampara LED", "clicks": 2}, {"variant_id": 2, "name": "Olla", "clicks": 1}]
+
+
+def test_same_product_id_of_two_tenants_is_not_mixed(admin, db):
+    db.add_all([_click(NOW, name="Olla"), _click(NOW, name="Mesa", user_id=1)])
+    db.commit()
+
+    metrics = admin.get(METRICS, params={"range": "all"}).json()
+
+    assert [(row["name"], row["clicks"]) for row in metrics["top_products"]] == [("Mesa", 1), ("Olla", 1)]
+    assert [(row["email"], row["clicks"]) for row in metrics["tenant_activity"]] == [
+        ("admin@rag.com", 1), ("tenant@shop.com", 1)]
 
 
 def test_previous_period_is_reported_for_comparison(admin, usage):
@@ -85,7 +115,7 @@ def test_timeline_covers_the_range_and_adds_up_to_the_totals(admin, usage, time_
 
     assert metrics["bucket"] == bucket
     assert abs(len(timeline) - points) <= (time_range == "all")
-    for key in ("chats", "searches", "searches_without_results"):
+    for key in ("chats", "searches", "searches_without_results", "clicks"):
         assert sum(point[key] for point in timeline) == totals[key]
 
 

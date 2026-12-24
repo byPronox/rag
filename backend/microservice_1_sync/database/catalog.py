@@ -3,7 +3,8 @@ from schemas.payloads import GLOBAL_COMPANY_ID, PermanentError
 
 _PRODUCT_COLUMNS = (
     "sku", "display_name", "description", "price_excluded", "price_included", "tax_percent", "currency",
-    "stock", "category", "website_url", "image_128_url", "image_512_url", "image_1920_url",
+    "stock", "allow_out_of_stock_order", "category",
+    "website_url", "image_128_url", "image_512_url", "image_1920_url",
     "company_id", "company_name", "accessories", "alternatives", "template_id",
     "search_keywords", "keywords_source_hash", "search_text",
 )

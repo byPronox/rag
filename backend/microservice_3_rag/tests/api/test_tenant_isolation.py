@@ -57,27 +57,39 @@ def search(client, key, company_id="10"):
     return client.post("/api/v1/search/", headers=key, json={"query": "ollas", "company_id": company_id})
 
 
+def click(client, key, company_id="10", variant_id=1, **extra):
+    return client.post("/api/v1/clicks/", headers=key, json={
+        "company_id": company_id, "variant_id": variant_id, "source": "chat", "session_id": "s1", **extra})
+
+
+def saved_clicks(sessions):
+    with sessions() as db:
+        rows = db.execute(text("SELECT * FROM product_clicks ORDER BY id"))
+        return [tuple(row)[1:] for row in rows]
+
+
 def all_endpoints(client, key, company_id):
     return [
         search(client, key, company_id),
         client.get(f"/api/v1/search/filters?company_id={company_id}", headers=key),
         chat(client, key, company_id),
         client.get(f"/api/v1/chat/config?company_id={company_id}", headers=key),
+        click(client, key, company_id),
     ]
 
 
 def test_company_of_another_tenant_is_not_found(real_client):
-    assert [response.status_code for response in all_endpoints(real_client, KEY_B, "11")] == [404] * 4
+    assert [response.status_code for response in all_endpoints(real_client, KEY_B, "11")] == [404] * 5
 
 
 def test_inactive_company_is_not_found(real_client):
-    assert [response.status_code for response in all_endpoints(real_client, KEY_A, "12")] == [404] * 4
+    assert [response.status_code for response in all_endpoints(real_client, KEY_A, "12")] == [404] * 5
 
 
 @pytest.mark.parametrize("key", ["", "unknown", "key-c", "key-a' OR '1'='1"])
 def test_invalid_keys_and_disabled_accounts_are_rejected(real_client, key):
     responses = all_endpoints(real_client, {"X-API-Key": key}, "10")
-    assert [response.status_code for response in responses] == [401] * 4
+    assert [response.status_code for response in responses] == [401] * 5
 
 
 def test_same_company_id_returns_only_own_products(real_client):
@@ -142,6 +154,27 @@ def test_history_is_saved_under_the_owner(real_client, sqlite_sessions):
         assert saved == [("user", "busco ollas"), ("assistant", "Mira\nOlla de B")]
 
 
+def test_every_visit_to_the_store_is_one_click(real_client, sqlite_sessions):
+    responses = [click(real_client, KEY_A), click(real_client, KEY_A),
+                 click(real_client, KEY_A, variant_id=2, source="search", session_id=None)]
+    assert [response.status_code for response in responses] == [204] * 3
+    assert saved_clicks(sqlite_sessions) == [
+        (1, "10", "s1", 1, "Olla de A", "chat"), (1, "10", "s1", 1, "Olla de A", "chat"),
+        (1, "10", None, 2, "Silla", "search")]
+
+
+@pytest.mark.parametrize("variant_id", [3, 4, 5, 999])
+def test_clicks_on_products_of_another_store_are_not_saved(real_client, sqlite_sessions, variant_id):
+    assert click(real_client, KEY_A, variant_id=variant_id).status_code == 404
+    assert not saved_clicks(sqlite_sessions)
+
+
+@pytest.mark.parametrize("extra", [{"source": "email"}, {"variant_id": 0}, {"session_id": "x" * 101}])
+def test_invalid_clicks_are_rejected(real_client, sqlite_sessions, extra):
+    assert click(real_client, KEY_A, **extra).status_code == 422
+    assert not saved_clicks(sqlite_sessions)
+
+
 def test_disabling_an_account_blocks_its_widgets_at_once(real_client, sqlite_sessions):
     assert search(real_client, KEY_A).status_code == 200
     with sqlite_sessions() as db:
@@ -154,4 +187,4 @@ def test_maintenance_mode_blocks_every_endpoint(real_client, sqlite_sessions):
     with sqlite_sessions() as db:
         db.execute(text("UPDATE global_settings SET maintenance_mode = true"))
         db.commit()
-    assert [response.status_code for response in all_endpoints(real_client, KEY_A, "10")] == [503] * 4
+    assert [response.status_code for response in all_endpoints(real_client, KEY_A, "10")] == [503] * 5

@@ -33,8 +33,12 @@ def product_key(product):
     return product.get("template_id") or -product["variant_id"]
 
 
+def is_available(product):
+    return (product.get("stock") or 0) > 0 or bool(product.get("allow_out_of_stock_order"))
+
+
 def _preference(product):
-    return product["score"], product.get("stock") or 0
+    return product["score"], is_available(product), product.get("stock") or 0
 
 
 def best_per_product(products, limit):
@@ -66,7 +70,7 @@ def rank_products(query, candidates, params):
 
         score = (similarity + params.name_weight * name_ratio ** 2
                  + params.category_weight * category_ratio ** 2 + params.keyword_weight * keyword_ratio ** 2)
-        if (product.get("stock") or 0) <= 0:
+        if not is_available(product):
             score -= params.out_of_stock_penalty
         scored.append({**product, "similarity": round(similarity, 4), "score": round(score, 4)})
 

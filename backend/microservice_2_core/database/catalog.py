@@ -1,11 +1,12 @@
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, func, not_, or_
 from sqlalchemy.orm import Query, Session
 
 from database.queries import Page, Scope, contains_text
 from models.schema import ProductEmbedding, ProductSyncVersion
 
 SHARED_COMPANY_ID = "global"
-OUT_OF_STOCK = ProductEmbedding.stock <= 0
+IS_AVAILABLE = or_(ProductEmbedding.stock > 0, ProductEmbedding.allow_out_of_stock_order)
+OUT_OF_STOCK = and_(ProductEmbedding.stock <= 0, not_(ProductEmbedding.allow_out_of_stock_order))
 SYNC_VERSION = and_(
     ProductSyncVersion.user_id == ProductEmbedding.user_id,
     ProductSyncVersion.variant_id == ProductEmbedding.variant_id,
@@ -49,6 +50,7 @@ def catalog_products(
         ProductEmbedding.price_included.label("price"),
         ProductEmbedding.currency,
         ProductEmbedding.stock,
+        ProductEmbedding.allow_out_of_stock_order,
         ProductEmbedding.category,
         ProductEmbedding.website_url,
         ProductEmbedding.image_128_url,
@@ -64,7 +66,7 @@ def catalog_products(
             contains_text(ProductEmbedding.sku, search),
         ))
     if in_stock is not None:
-        products = products.filter(ProductEmbedding.stock > 0 if in_stock else OUT_OF_STOCK)
+        products = products.filter(IS_AVAILABLE if in_stock else OUT_OF_STOCK)
 
     rows = page.of(products.order_by(ProductEmbedding.display_name, ProductEmbedding.variant_id))
     return {

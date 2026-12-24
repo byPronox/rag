@@ -119,6 +119,7 @@ class ProductProduct(models.Model):
             'category': self.categ_id.name or 'Uncategorized',
             'website_url': self._rag_website_url(),
             'stock': stock,
+            'allow_out_of_stock_order': self.type != 'product' or self.allow_out_of_stock_order,
             'currency': self.currency_id.name or 'USD',
             **self._rag_images(),
             **self._rag_prices(),

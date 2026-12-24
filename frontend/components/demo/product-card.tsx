@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Star, ShoppingCart, Image as ImageIcon } from "lucide-react"
+import { ExternalLink, Star, Image as ImageIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import Image from "next/image"
 
@@ -11,6 +11,7 @@ export interface Product {
   price: number
   description: string
   image: string
+  url?: string
   tags?: string[]
   isTopMatch?: boolean
   matchScore?: number
@@ -19,10 +20,12 @@ export interface Product {
 interface ProductCardProps {
   product: Product
   variant?: "featured" | "default"
+  onOpen?: (product: Product) => void
 }
 
-export function ProductCard({ product, variant = "default" }: ProductCardProps) {
+export function ProductCard({ product, variant = "default", onOpen }: ProductCardProps) {
   const isFeatured = variant === "featured"
+  const buttonClass = "w-full text-xs font-bold py-5 rounded-xl transition-all shadow-sm flex items-center justify-center gap-2"
   // Estado para controlar la aparición suave de la imagen
   const [isImageLoaded, setIsImageLoaded] = useState(false)
   const [hasImageError, setHasImageError] = useState(false)
@@ -130,18 +133,22 @@ export function ProductCard({ product, variant = "default" }: ProductCardProps) 
         
         {/* Action Button fijado siempre abajo gracias al flex-grow del div anterior */}
         <div className="mt-auto pt-4">
-          <Button 
-            variant={isFeatured ? "default" : "outline"}
-            className="w-full text-xs font-bold py-5 rounded-xl transition-all shadow-sm flex items-center justify-center gap-2"
-          >
-            {isFeatured ? (
-              <>
-                <ShoppingCart className="w-4 h-4" /> Add to Cart
-              </>
-            ) : (
-              "View Details"
-            )}
-          </Button>
+          {product.url ? (
+            <Button variant="outline" className={buttonClass} asChild>
+              <a
+                href={product.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`View Details: ${product.name}`}
+                onClick={() => onOpen?.(product)}
+                onAuxClick={(event) => event.button === 1 && onOpen?.(product)}
+              >
+                View Details <ExternalLink className="w-4 h-4" />
+              </a>
+            </Button>
+          ) : (
+            <Button variant="outline" className={buttonClass} disabled>View Details</Button>
+          )}
         </div>
       </div>
     </article>

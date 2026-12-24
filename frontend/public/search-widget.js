@@ -109,9 +109,25 @@
         }
     }
 
+    // Cuenta la visita a la tienda; `keepalive` termina el envío aunque la página cambie
+    function trackClick(product) {
+        fetch(`${apiUrl}/api/v1/clicks/`, {
+            method: 'POST',
+            keepalive: true,
+            headers,
+            body: JSON.stringify({
+                company_id: config.companyId, variant_id: product.variant_id, source: 'search', session_id: sessionId
+            })
+        }).catch(() => {});
+    }
+
     function createItem(product) {
         const item = element(isWebUrl(product.url) ? 'a' : 'div', 'rag-search-item');
-        if (isWebUrl(product.url)) item.href = product.url;
+        if (isWebUrl(product.url)) {
+            item.href = product.url;
+            item.addEventListener('click', () => trackClick(product));
+            item.addEventListener('auxclick', (event) => { if (event.button === 1) trackClick(product); });
+        }
 
         const picture = element('div', 'rag-search-image');
         picture.innerHTML = IMAGE_ICON;

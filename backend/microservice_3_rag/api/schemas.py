@@ -1,4 +1,4 @@
-from typing import Annotated, Optional
+from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -16,7 +16,7 @@ class ProductResponse(BaseModel):
     price: float
     currency: Optional[str] = None
     stock: float
-    in_stock: bool
+    in_stock: bool = Field(..., description="El comprador puede pedirlo, aunque no haya unidades")
     category: Optional[str] = None
     image_url: Optional[str] = None
     image_128_url: Optional[str] = None
@@ -75,6 +75,13 @@ class ChatResponse(BaseModel):
     products_referenced: list[ProductCardResponse]
     blocked: Optional[bool] = None
     error: Optional[str] = None
+
+
+class ProductClickRequest(BaseModel):
+    company_id: CompanyId
+    variant_id: int = Field(..., ge=1)
+    source: Literal["search", "chat"] = Field(..., description="Dónde vio el comprador el producto")
+    session_id: Optional[str] = Field(None, max_length=100)
 
 
 class ChatConfigResponse(BaseModel):

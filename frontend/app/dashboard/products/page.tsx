@@ -39,6 +39,7 @@ function ProductImage({ product }: { product: CatalogProduct }) {
 
 function ProductCard({ product }: { product: CatalogProduct }) {
   const stock = product.stock ?? 0
+  const isSoldOut = stock <= 0 && !product.allow_out_of_stock_order
 
   return (
     <Card className="p-0 gap-0 overflow-hidden">
@@ -59,8 +60,8 @@ function ProductCard({ product }: { product: CatalogProduct }) {
 
         <div className="flex items-center justify-between text-sm">
           <span className="font-semibold text-foreground">{formatPrice(product.price, product.currency)}</span>
-          <span className={stock > 0 ? "text-muted-foreground" : "text-red-700 font-medium"}>
-            {stock > 0 ? `${formatNumber(stock)} in stock` : "Out of stock"}
+          <span className={isSoldOut ? "text-red-700 font-medium" : "text-muted-foreground"}>
+            {isSoldOut ? "Out of stock" : stock > 0 ? `${formatNumber(stock)} in stock` : "Sold without stock"}
           </span>
         </div>
 
@@ -154,7 +155,7 @@ export default function ProductsPage() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={ALL}>All products</SelectItem>
-            <SelectItem value="available">In stock</SelectItem>
+            <SelectItem value="available">Available</SelectItem>
             <SelectItem value="missing">Out of stock</SelectItem>
           </SelectContent>
         </Select>

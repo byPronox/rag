@@ -44,7 +44,7 @@
             reply: 'Responder', ask: 'Preguntar', cancel: 'Cancelar', askAbout: 'Pregunta por este producto...',
             scrollDown: 'Ir al final',
             error: 'No pude conectarme con el asistente. Intenta de nuevo en un momento.' }
-        : { viewProduct: 'View product', back: 'Back', inStock: 'In stock', outOfStock: 'Out of stock', newChat: 'New chat',
+        : { viewProduct: 'View product', back: 'Back', inStock: 'Available', outOfStock: 'Out of stock', newChat: 'New chat',
             reply: 'Reply', ask: 'Ask', cancel: 'Cancel', askAbout: 'Ask about this product...',
             scrollDown: 'Scroll to bottom',
             error: "I couldn't reach the assistant. Please try again in a moment." };
@@ -357,6 +357,21 @@
         input.focus();
     };
 
+    // Cuenta la visita a la tienda; si falla, el enlace se abre igual
+    const trackClick = (product) => {
+        fetch(RAG_API_URL + '/api/v1/clicks/', {
+            method: 'POST',
+            keepalive: true,
+            headers: { 'Content-Type': 'application/json', 'x-api-key': localConfig.apiKey },
+            body: JSON.stringify({
+                company_id: localConfig.companyId,
+                variant_id: product.variant_id,
+                source: 'chat',
+                session_id: sessionId
+            })
+        }).catch(() => {});
+    };
+
     // 7. Vista de detalle: ocupa todo el chat con zoom, botón "Ver producto" y "Volver"
     let detailView = null;
     function closeDetail() {
@@ -399,6 +414,8 @@
             cta.href = url;
             cta.target = '_blank';
             cta.rel = 'noopener noreferrer';
+            cta.addEventListener('click', () => trackClick(product));
+            cta.addEventListener('auxclick', (e) => { if (e.button === 1) trackClick(product); });
         } else {
             cta.classList.add('disabled');
         }

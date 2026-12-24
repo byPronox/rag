@@ -1,7 +1,7 @@
 from sqlalchemy import text
 
 from config.settings import settings
-from services.ranking import RankingParams, rank_products
+from services.ranking import RankingParams, is_available, rank_products
 from services.text_utils import clean_description, content_tokens
 
 MIN_LEXICAL_CHARS = 3
@@ -11,12 +11,13 @@ _TENANT_CATALOG = "user_id = :user_id AND company_id IN (:company_id, 'global')"
 
 _PRODUCT_COLUMNS = """
     variant_id, template_id, sku, display_name, description, price_included, currency, stock,
-    category, website_url, image_512_url, company_id, search_keywords, image_128_url
+    category, website_url, image_512_url, company_id, search_keywords, image_128_url, allow_out_of_stock_order
 """
 
 _CANDIDATE_COLUMNS = f"{_PRODUCT_COLUMNS}, 1 - (embedding <=> CAST(:vector AS vector)) AS similarity"
 
 _PRODUCT_KEY = "COALESCE(template_id, -variant_id)"
+_IS_AVAILABLE = "(stock > 0 OR allow_out_of_stock_order)"
 MIN_NAME_CHARS = 4
 MAX_VARIANTS = 4
 
@@ -57,7 +58,7 @@ def _build_filters(filters):
         clauses.append("price_included <= :max_price")
         values["max_price"] = filters["max_price"]
     if filters.get("in_stock_only"):
-        clauses.append("stock > 0")
+        clauses.append(_IS_AVAILABLE)
     return "".join(f" AND {clause}" for clause in clauses), values
 
 
@@ -85,11 +86,12 @@ def _product(row):
         "company_id": row[11],
         "keywords": list(row[12] or []),
         "image_128_url": row[13],
+        "allow_out_of_stock_order": bool(row[14]),
     }
 
 
 def _candidate(row):
-    return {**_product(row), "similarity": float(row[14])}
+    return {**_product(row), "similarity": float(row[15])}
 
 
 def fetch_candidates(db, user_id, company_id, query, query_vector, filters=None, candidates=None):
@@ -153,7 +155,7 @@ def quoted_products(db, user_id, company_id, variant_id):
         SELECT {_PRODUCT_COLUMNS} FROM product_embeddings
         WHERE {_TENANT_CATALOG} AND (variant_id = :variant_id OR template_id = (
             SELECT template_id FROM product_embeddings WHERE {_TENANT_CATALOG} AND variant_id = :variant_id))
-        ORDER BY (variant_id = :variant_id) DESC, (stock > 0) DESC, variant_id LIMIT :limit
+        ORDER BY (variant_id = :variant_id) DESC, {_IS_AVAILABLE} DESC, stock DESC, variant_id LIMIT :limit
     """), {"user_id": user_id, "company_id": company_id, "variant_id": variant_id,
            "limit": MAX_VARIANTS + 1}).fetchall()
     return [_product(row) for row in rows]
@@ -163,7 +165,7 @@ def suggested_products(db, user_id, company_id, excluded_keys, limit):
     rows = db.execute(text(f"""
         WITH available AS (
             SELECT DISTINCT ON ({_PRODUCT_KEY}) {_PRODUCT_COLUMNS} FROM product_embeddings
-            WHERE {_TENANT_CATALOG} AND stock > 0 AND price_included > 0
+            WHERE {_TENANT_CATALOG} AND {_IS_AVAILABLE} AND price_included > 0
               AND NOT {_PRODUCT_KEY} = ANY(CAST(:excluded AS int[]))
             ORDER BY {_PRODUCT_KEY}, stock DESC
         )
@@ -176,15 +178,14 @@ def suggested_products(db, user_id, company_id, excluded_keys, limit):
 
 
 def public_product(product, with_description=False):
-    stock = product.get("stock") or 0.0
     data = {
         "variant_id": product["variant_id"],
         "sku": product.get("sku"),
         "name": (product.get("name") or "").strip(),
         "price": product.get("price", 0.0),
         "currency": product.get("currency"),
-        "stock": stock,
-        "in_stock": stock > 0,
+        "stock": product.get("stock") or 0.0,
+        "in_stock": is_available(product),
         "category": product.get("category"),
         "image_url": product.get("image_url"),
         "image_128_url": product.get("image_128_url") or product.get("image_url"),
@@ -200,7 +201,7 @@ def public_product(product, with_description=False):
 def company_categories(db, user_id, company_id, limit=30):
     rows = db.execute(text(f"""
         SELECT category FROM product_embeddings
-        WHERE {_TENANT_CATALOG} AND category IS NOT NULL AND category <> '' AND stock > 0
+        WHERE {_TENANT_CATALOG} AND category IS NOT NULL AND category <> '' AND {_IS_AVAILABLE}
         GROUP BY category ORDER BY count(*) DESC, category LIMIT :limit
     """), {"user_id": user_id, "company_id": company_id, "limit": limit}).fetchall()
     return [row[0] for row in rows]

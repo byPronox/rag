@@ -44,6 +44,7 @@ class ProductPayload(_BasePayload):
     image_1920_url: Optional[str] = None
     currency: Optional[str] = Field(default=None, max_length=10)
     stock: Optional[float] = None
+    allow_out_of_stock_order: Optional[bool] = None
     price_excluded: Optional[float] = Field(default=None, ge=0, le=MAX_PRICE)
     price_included: Optional[float] = Field(default=None, ge=0, le=MAX_PRICE)
     tax_percent: Optional[float] = Field(default=None, ge=0, le=MAX_TAX)

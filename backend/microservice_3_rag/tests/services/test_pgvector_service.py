@@ -1,12 +1,14 @@
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from services.pgvector_service import (
     catalog_filters, chat_params, company_categories, fetch_candidates, mentioned_products, public_product,
     search_params, search_products, suggested_products,
 )
 
 ROW = (1, 50, "SKU1", "Audífonos Pro", "desc", 15.5, "COP", 10, "Tecnologia", "https://p/1", "img.jpg", "7",
-       ["auriculares"], "img128.jpg", 0.61)
+       ["auriculares"], "img128.jpg", False, 0.61)
 
 
 def run_fetch(query="audifonos", filters=None, rows=(ROW,)):
@@ -18,7 +20,7 @@ def run_fetch(query="audifonos", filters=None, rows=(ROW,)):
 
 
 def test_fetch_maps_rows():
-    empty = (2, None, None, "B", None, None, None, None, None, None, None, "global", None, None, 0.4)
+    empty = (2, None, None, "B", None, None, None, None, None, None, None, "global", None, None, None, 0.4)
     result, sql, _ = run_fetch(rows=[ROW, empty])
     assert "image_128_url" in sql
     assert result[0]["name"] == "Audífonos Pro" and result[0]["keywords"] == ["auriculares"]
@@ -66,7 +68,7 @@ def test_filters_are_bound_parameters():
                                         "in_stock_only": True})
     assert "lower(category) = lower(:category)" in sql
     assert "price_included >= :min_price" in sql and "price_included <= :max_price" in sql
-    assert "stock > 0" in sql
+    assert "(stock > 0 OR allow_out_of_stock_order)" in sql
     assert params["category"] == "Tecnologia" and params["min_price"] == 10 and params["max_price"] == 99
 
 
@@ -94,6 +96,13 @@ def test_public_product_hides_internal_fields():
     assert "description" not in data and "keywords" not in data
     assert data["in_stock"] is False and data["price"] == 0.0
     assert data["name"] == "A" and data["image_128_url"] == "big.jpg"
+
+
+@pytest.mark.parametrize("stock, sells_without_stock, in_stock", [
+    (3, False, True), (0, True, True), (-2, True, True), (None, True, True), (0, False, False), (-2, False, False)])
+def test_regression_products_sold_without_stock_are_not_shown_as_sold_out(stock, sells_without_stock, in_stock):
+    data = public_product({"variant_id": 1, "stock": stock, "allow_out_of_stock_order": sells_without_stock})
+    assert (data["in_stock"], data["stock"]) == (in_stock, stock or 0)
 
 
 def test_public_product_with_detail_description():
@@ -125,7 +134,7 @@ def test_catalog_filters_of_an_empty_catalog():
     assert catalog_filters(db, 3, "7") == {"categories": [], "min_price": None, "max_price": None, "currency": None}
 
 
-PRODUCT_ROW = ROW[:14]
+PRODUCT_ROW = ROW[:15]
 
 
 def catalog_db(*rows):
@@ -148,5 +157,6 @@ def test_suggestions_are_available_products_of_the_store():
     db = catalog_db((1, "Gorra"))
     assert suggested_products(db, 5, "7", [9], 3)[0]["name"] == "Gorra"
     sql, params = str(db.execute.call_args.args[0]), db.execute.call_args.args[1]
-    assert "user_id = :user_id AND company_id IN (:company_id, 'global')" in sql and "stock > 0" in sql
+    assert "user_id = :user_id AND company_id IN (:company_id, 'global')" in sql
+    assert "(stock > 0 OR allow_out_of_stock_order)" in sql
     assert params == {"user_id": 5, "company_id": "7", "excluded": [9], "limit": 3}

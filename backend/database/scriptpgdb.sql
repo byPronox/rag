@@ -8,7 +8,7 @@ CREATE EXTENSION IF NOT EXISTS vector;   -- embeddings
 CREATE EXTENSION IF NOT EXISTS pg_trgm;  -- typo-tolerant text search
 
 DROP TABLE IF EXISTS
-    product_sync_versions, product_embeddings, chat_history, search_history,
+    product_sync_versions, product_embeddings, product_clicks, chat_history, search_history,
     user_companies, user_configs, users, global_settings, platforms, ai_models CASCADE;
 
 -- ---------- Global configuration ----------
@@ -104,34 +104,35 @@ CREATE TABLE user_companies (
 -- ---------- Product catalog ----------
 
 CREATE TABLE product_embeddings (
-    variant_id            INTEGER NOT NULL,
-    user_id               INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    template_id           INTEGER,                       -- groups the variants of a product
-    sku                   VARCHAR(100),
-    display_name          TEXT,
-    description           TEXT,
-    price_excluded        NUMERIC(10, 2),
-    price_included        NUMERIC(10, 2),
-    tax_percent           NUMERIC(5, 2),
-    currency              VARCHAR(10),
-    stock                 NUMERIC,
-    category              VARCHAR(100),
-    website_url           TEXT,
-    image_128_url         TEXT,
-    image_512_url         TEXT,
-    image_1920_url        TEXT,
-    company_id            VARCHAR(100),                  -- 'global' = shared by all companies
-    company_name          VARCHAR(255),
-    accessories           TEXT,
-    alternatives          TEXT,
-    embedding             vector(384),
-    content_hash          VARCHAR(64),                   -- the vector is rebuilt when it changes
-    embedding_model       VARCHAR(100),
-    search_keywords       TEXT[],                        -- NULL = pending
-    keywords_source_hash  VARCHAR(64),
-    keywords_attempts     INTEGER NOT NULL DEFAULT 0,
-    keywords_updated_at   TIMESTAMP WITH TIME ZONE,
-    search_text           TEXT,                          -- normalized name, category and keywords
+    variant_id                INTEGER NOT NULL,
+    user_id                   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    template_id               INTEGER,                   -- groups the variants of a product
+    sku                       VARCHAR(100),
+    display_name              TEXT,
+    description               TEXT,
+    price_excluded            NUMERIC(10, 2),
+    price_included            NUMERIC(10, 2),
+    tax_percent               NUMERIC(5, 2),
+    currency                  VARCHAR(10),
+    stock                     NUMERIC,
+    allow_out_of_stock_order  BOOLEAN NOT NULL DEFAULT FALSE,  -- can be bought with no units left
+    category                  VARCHAR(100),
+    website_url               TEXT,
+    image_128_url             TEXT,
+    image_512_url             TEXT,
+    image_1920_url            TEXT,
+    company_id                VARCHAR(100),              -- 'global' = shared by all companies
+    company_name              VARCHAR(255),
+    accessories               TEXT,
+    alternatives              TEXT,
+    embedding                 vector(384),
+    content_hash              VARCHAR(64),               -- the vector is rebuilt when it changes
+    embedding_model           VARCHAR(100),
+    search_keywords           TEXT[],                    -- NULL = pending
+    keywords_source_hash      VARCHAR(64),
+    keywords_attempts         INTEGER NOT NULL DEFAULT 0,
+    keywords_updated_at       TIMESTAMP WITH TIME ZONE,
+    search_text               TEXT,                      -- normalized name, category and keywords
     PRIMARY KEY (variant_id, user_id)
 );
 
@@ -170,6 +171,18 @@ CREATE TABLE chat_history (
     created_at   TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
+-- One row each time a shopper opens a product page of the store from a widget
+CREATE TABLE product_clicks (
+    id            SERIAL PRIMARY KEY,
+    user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    company_id    VARCHAR(100) NOT NULL,
+    session_id    VARCHAR(100),                          -- same session as the search or the chat
+    variant_id    INTEGER NOT NULL,
+    product_name  TEXT,                                  -- kept if the product is deleted later
+    source        VARCHAR(20) NOT NULL,                  -- 'search' | 'chat'
+    created_at    TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- ---------- Indexes ----------
 
 CREATE INDEX idx_product_embeddings_tenant
@@ -189,6 +202,10 @@ CREATE INDEX idx_search_history_tenant
     ON search_history (user_id, company_id, created_at);
 CREATE INDEX idx_search_history_created_at
     ON search_history (created_at);
+CREATE INDEX idx_product_clicks_tenant
+    ON product_clicks (user_id, company_id, created_at);
+CREATE INDEX idx_product_clicks_created_at
+    ON product_clicks (created_at);
 
 -- ---------- Base data ----------
 

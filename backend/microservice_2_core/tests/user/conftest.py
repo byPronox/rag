@@ -2,7 +2,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from models.schema import ChatHistory, ProductEmbedding, ProductSyncVersion, SearchHistory, User, UserCompany
+from models.schema import (
+    ChatHistory, ProductClick, ProductEmbedding, ProductSyncVersion, SearchHistory, User, UserCompany,
+)
 
 NOW = datetime.now(timezone.utc)
 SYNCED_AT = NOW - timedelta(hours=2)
@@ -27,6 +29,11 @@ def _search(query, minutes_ago, results=2, user_id=2, company_id="1"):
     return SearchHistory(
         user_id=user_id, company_id=company_id, query_text=query, results_count=results,
         top_score=0.8 if results else None, latency_ms=40, created_at=NOW - timedelta(minutes=minutes_ago))
+
+
+def _click(name, variant_id, user_id=2, company_id="1"):
+    return ProductClick(user_id=user_id, company_id=company_id, variant_id=variant_id, product_name=name,
+                        source="chat", created_at=NOW - timedelta(minutes=1))
 
 
 @pytest.fixture
@@ -59,6 +66,9 @@ def store(db):
         _search("olla", 2, results=0),
         _search("mesa", 3, company_id="2"),
         _search("secret query", 1, user_id=3),
+        _click("Lámpara de pie", 1),
+        _click("Mesa CO", 4, company_id="2"),
+        _click("Secret product", 5, user_id=3),
     ])
     db.commit()
     return db

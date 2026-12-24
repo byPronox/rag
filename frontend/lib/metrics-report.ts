@@ -1,5 +1,5 @@
 import { downloadCsv, toLocalDateTime, type Cell } from "./csv"
-import type { CompanyMetrics, QueryStats, SystemMetrics, TimeRange, UsageReport } from "./api"
+import type { CompanyMetrics, ProductStats, QueryStats, SystemMetrics, TimeRange, UsageReport } from "./api"
 
 export const RANGE_LABELS: Record<TimeRange, string> = {
   "24h": "Last 24 hours",
@@ -11,6 +11,10 @@ export const RANGE_LABELS: Record<TimeRange, string> = {
 
 function queryRows(title: string, queries: QueryStats[]): Cell[][] {
   return [[title], ["Query", "Searches", "Avg similarity (%)"], ...queries.map((q) => [q.query, q.hits, q.similarity]), []]
+}
+
+function productRows(products: ProductStats[]): Cell[][] {
+  return [["Most clicked products"], ["Product", "Clicks"], ...products.map((p) => [p.name, p.clicks]), []]
 }
 
 function downloadReport(name: string, title: string, metrics: UsageReport, details: Cell[][]) {
@@ -29,14 +33,18 @@ function downloadReport(name: string, title: string, metrics: UsageReport, detai
     ["Searches without results", totals.searches_without_results],
     ["Search success rate (%)", totals.search_success_rate === null ? null : Math.round(totals.search_success_rate)],
     ["Avg search response (ms)", totals.avg_search_latency_ms],
+    ["Product clicks", totals.clicks],
+    ["Product clicks from search", totals.clicks_from_search],
+    ["Product clicks from chat", totals.clicks_from_chat],
     [],
     ...details,
     [],
     ...queryRows("Top search queries", metrics.top_queries),
     ...queryRows("Searches without results", metrics.queries_without_results),
+    ...productRows(metrics.top_products),
     ["Activity"],
-    [`From (by ${metrics.bucket})`, "Chat questions", "Searches", "Searches without results"],
-    ...metrics.timeline.map((p) => [toLocalDateTime(p.start), p.chats, p.searches, p.searches_without_results]),
+    [`From (by ${metrics.bucket})`, "Chat questions", "Searches", "Searches without results", "Product clicks"],
+    ...metrics.timeline.map((p) => [toLocalDateTime(p.start), p.chats, p.searches, p.searches_without_results, p.clicks]),
   ]
 
   downloadCsv(`${name}-${metrics.range}`, rows)
@@ -45,8 +53,8 @@ function downloadReport(name: string, title: string, metrics: UsageReport, detai
 export function downloadMetricsReport(metrics: SystemMetrics) {
   downloadReport("rag-report", "RAG Intelligence - System report", metrics, [
     ["Tenant activity"],
-    ["Tenant", "Chat questions", "Searches", "Tokens"],
-    ...metrics.tenant_activity.map((t) => [t.email, t.chats, t.searches, t.tokens]),
+    ["Tenant", "Chat questions", "Searches", "Product clicks", "Tokens"],
+    ...metrics.tenant_activity.map((t) => [t.email, t.chats, t.searches, t.clicks, t.tokens]),
   ])
 }
 

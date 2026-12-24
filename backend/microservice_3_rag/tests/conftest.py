@@ -18,11 +18,14 @@ CREATE TABLE user_companies (user_id INTEGER, platform_company_id TEXT, company_
     selected_llm_model TEXT, welcome_message TEXT, theme_color TEXT, chat_icon TEXT, is_active BOOLEAN);
 CREATE TABLE product_embeddings (variant_id INTEGER, user_id INTEGER, company_id TEXT, category TEXT, stock REAL,
     price_included REAL, currency TEXT, display_name TEXT, template_id INTEGER, sku TEXT, description TEXT,
-    website_url TEXT, image_512_url TEXT, search_keywords TEXT, image_128_url TEXT);
+    website_url TEXT, image_512_url TEXT, search_keywords TEXT, image_128_url TEXT,
+    allow_out_of_stock_order BOOLEAN DEFAULT false);
 CREATE TABLE chat_history (id INTEGER PRIMARY KEY, session_id TEXT, user_id INTEGER, company_id TEXT, role TEXT,
     message TEXT, tokens_used INTEGER, latency_ms INTEGER, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE search_history (id INTEGER PRIMARY KEY, user_id INTEGER, company_id TEXT, session_id TEXT,
     query_text TEXT, results_count INTEGER, top_score REAL, latency_ms INTEGER);
+CREATE TABLE product_clicks (id INTEGER PRIMARY KEY, user_id INTEGER, company_id TEXT, session_id TEXT,
+    variant_id INTEGER, product_name TEXT, source TEXT);
 """
 
 

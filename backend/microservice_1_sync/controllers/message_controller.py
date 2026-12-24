@@ -116,6 +116,7 @@ def _save_product(cur, user_id, payload):
         "display_name": name,
         "description": description,
         "category": category,
+        "allow_out_of_stock_order": bool(payload.get("allow_out_of_stock_order")),
         "accessories": payload.get("accessories") or "",
         "alternatives": payload.get("alternatives") or "",
         "search_keywords": keywords,

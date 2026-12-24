@@ -3,7 +3,7 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from api.routes import chat, search
+from api.routes import chat, clicks, search
 from api.schemas import ErrorResponse
 from config.settings import settings
 
@@ -27,6 +27,7 @@ app.add_middleware(
 
 app.include_router(search.router, prefix="/api/v1/search", tags=["Semantic Search"], responses=ERROR_RESPONSES)
 app.include_router(chat.router, prefix="/api/v1/chat", tags=["Conversational Chatbot"], responses=ERROR_RESPONSES)
+app.include_router(clicks.router, prefix="/api/v1/clicks", tags=["Product Clicks"], responses=ERROR_RESPONSES)
 
 
 @app.get("/", summary="Estado del servicio")

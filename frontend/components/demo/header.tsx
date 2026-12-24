@@ -1,13 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { Bell, BellOff, Store } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { Store } from "lucide-react"
 import { useAuth } from "@/lib/auth-context"
 import { useCompany } from "@/lib/company-context"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -68,37 +62,8 @@ export function DemoHeader() {
         )}
       </div>
       
-      {/* Right Section: Trailing Icons */}
+      {/* Right Section: User Menu */}
       <div className="flex items-center gap-2 text-primary">
-        {/* Notifications Dropdown */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button 
-              variant="ghost" 
-              size="icon" 
-              className="hover:text-primary/80 transition-colors duration-200 rounded-full hover:bg-[var(--surface-container)]"
-            >
-              <Bell className="w-5 h-5" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent 
-            align="end" 
-            className="w-72 p-4 bg-white border border-[var(--outline-variant)]/30 shadow-lg rounded-xl"
-          >
-            <div className="flex flex-col items-center justify-center py-6 text-center">
-              <div className="w-12 h-12 rounded-full bg-[var(--surface-container-low)] flex items-center justify-center mb-3">
-                <BellOff className="w-5 h-5 text-[var(--on-surface-variant)]" />
-              </div>
-              <p className="text-sm font-medium text-[var(--on-surface)]">
-                No notifications yet
-              </p>
-              <p className="text-xs text-[var(--on-surface-variant)] mt-1">
-                We'll notify you when something arrives
-              </p>
-            </div>
-          </DropdownMenuContent>
-        </DropdownMenu>
-
         {/* Componente Dinámico de Usuario */}
         <UserMenu />
         

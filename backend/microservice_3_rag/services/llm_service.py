@@ -7,6 +7,7 @@ from groq import APIConnectionError, APIStatusError, Groq
 
 from config.settings import settings
 from services.intent import is_small_talk
+from services.ranking import is_available
 from services.text_utils import clean_description, content_tokens, normalize_text, tokens_match
 
 log = logging.getLogger("rag.llm")
@@ -97,8 +98,14 @@ class LLMUnavailableError(Exception):
     pass
 
 
-def _catalog_line(position, product):
+def _availability(product):
     stock = product.get("stock") or 0
+    if stock > 0:
+        return f"In stock ({int(stock)} units)"
+    return "Available to buy" if is_available(product) else "OUT OF STOCK"
+
+
+def _catalog_line(position, product):
     origin = product.get("origin")
     parts = [f"[P{position}] {product['name']}"]
     if origin in ORIGIN_LABELS:
@@ -106,7 +113,7 @@ def _catalog_line(position, product):
     if product.get("category"):
         parts.append(f"Category: {product['category']}")
     parts.append(f"Price: {product.get('price', 0):,.2f} {product.get('currency') or ''}".rstrip())
-    parts.append(f"In stock ({int(stock)} units)" if stock > 0 else "OUT OF STOCK")
+    parts.append(_availability(product))
     if product.get("url"):
         parts.append(f"Link: {product['url']}")
     is_quoted = origin == "quoted"

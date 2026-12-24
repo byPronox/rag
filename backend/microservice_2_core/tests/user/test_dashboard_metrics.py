@@ -10,6 +10,8 @@ def test_metrics_of_the_selected_company_and_period(tenant, store):
     assert metrics["catalog"]["products"] == 3
     assert sum(point["searches"] for point in metrics["timeline"]) == 2
     assert [row["query"] for row in metrics["queries_without_results"]] == ["olla"]
+    assert totals["clicks"] == 1
+    assert metrics["top_products"] == [{"variant_id": 1, "name": "Lámpara de pie", "clicks": 1}]
 
 
 def test_recent_activity_shows_only_what_happened(tenant, store):

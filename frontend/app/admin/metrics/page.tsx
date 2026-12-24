@@ -1,9 +1,9 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Clock, Cpu, Download, MessageSquare, MessagesSquare, Search, SearchCheck } from "lucide-react"
+import { Clock, Cpu, Download, MessageSquare, MessagesSquare, MousePointerClick, Search, SearchCheck } from "lucide-react"
 import { PeriodSelect } from "@/components/panel/period-select"
-import { QueryList } from "@/components/panel/query-list"
+import { QueryList, TopProductList } from "@/components/panel/query-list"
 import { StatCard } from "@/components/panel/stat-card"
 import { ChatActivityChart, SearchVolumeChart } from "@/components/panel/usage-charts"
 import { Button } from "@/components/ui/button"
@@ -66,8 +66,8 @@ export default function MetricsPage() {
       {!metrics || !totals ? (
         isLoading && (
           <div className="space-y-6">
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-32 w-full" />)}
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-32 w-full" />)}
             </div>
             <div className="grid gap-6 lg:grid-cols-2">
               <Skeleton className="h-80 w-full" />
@@ -77,7 +77,7 @@ export default function MetricsPage() {
         )
       ) : (
         <div className={`space-y-6 transition-opacity ${isLoading ? "opacity-50" : ""}`}>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
               title="Chat Questions"
               value={formatNumber(totals.chats)}
@@ -125,6 +125,20 @@ export default function MetricsPage() {
               hint={totals.chats > 0 ? `${formatNumber(Math.round(totals.tokens / totals.chats))} per question` : "No questions"}
               trend={previous ? { current: totals.tokens, previous: previous.tokens, better: "neutral" } : undefined}
             />
+            <StatCard
+              title="Clicks from Search"
+              value={formatNumber(totals.clicks_from_search)}
+              icon={MousePointerClick}
+              hint="Products opened in the store"
+              trend={previous ? { current: totals.clicks_from_search, previous: previous.clicks_from_search } : undefined}
+            />
+            <StatCard
+              title="Clicks from Chat"
+              value={formatNumber(totals.clicks_from_chat)}
+              icon={MousePointerClick}
+              hint="Products opened in the store"
+              trend={previous ? { current: totals.clicks_from_chat, previous: previous.clicks_from_chat } : undefined}
+            />
           </div>
 
           <div className="grid gap-6 lg:grid-cols-2">
@@ -132,7 +146,7 @@ export default function MetricsPage() {
             <SearchVolumeChart timeline={metrics.timeline} bucket={metrics.bucket} />
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid gap-6 lg:grid-cols-3">
             <QueryList
               title="Top Search Queries"
               description="Most frequent searches in this period"
@@ -145,6 +159,7 @@ export default function MetricsPage() {
               emptyText="Every search returned products."
               queries={metrics.queries_without_results}
             />
+            <TopProductList products={metrics.top_products} />
           </div>
 
           <Card>
@@ -160,6 +175,7 @@ export default function MetricsPage() {
                       <th className="px-6 py-3 text-left font-medium">Tenant</th>
                       <th className="px-6 py-3 text-right font-medium">Chat Questions</th>
                       <th className="px-6 py-3 text-right font-medium">Searches</th>
+                      <th className="px-6 py-3 text-right font-medium">Clicks</th>
                       <th className="px-6 py-3 text-right font-medium">Tokens</th>
                     </tr>
                   </thead>
@@ -169,6 +185,7 @@ export default function MetricsPage() {
                         <td className="px-6 py-4 font-medium">{tenant.email}</td>
                         <td className="px-6 py-4 text-right">{formatNumber(tenant.chats)}</td>
                         <td className="px-6 py-4 text-right">{formatNumber(tenant.searches)}</td>
+                        <td className="px-6 py-4 text-right">{formatNumber(tenant.clicks)}</td>
                         <td className="px-6 py-4 text-right">{formatNumber(tenant.tokens)}</td>
                       </tr>
                     ))}

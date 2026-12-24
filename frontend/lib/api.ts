@@ -54,6 +54,7 @@ export const USER_ENDPOINTS = {
 export const RAG_ENDPOINTS = {
   search: `${RAG_API_URL}/api/v1/search/`,
   chat: `${RAG_API_URL}/api/v1/chat/`,
+  clicks: `${RAG_API_URL}/api/v1/clicks/`,
 }
 
 // ==========================================
@@ -236,6 +237,9 @@ export interface UsageTotals {
   searches_without_results: number
   search_success_rate: number | null
   avg_search_latency_ms: number | null
+  clicks: number
+  clicks_from_search: number
+  clicks_from_chat: number
 }
 
 export interface TimelinePoint {
@@ -243,6 +247,7 @@ export interface TimelinePoint {
   chats: number
   searches: number
   searches_without_results: number
+  clicks: number
 }
 
 export interface QueryStats {
@@ -251,10 +256,17 @@ export interface QueryStats {
   similarity: number | null
 }
 
+export interface ProductStats {
+  variant_id: number
+  name: string | null
+  clicks: number
+}
+
 export interface TenantActivity {
   email: string
   chats: number
   searches: number
+  clicks: number
   tokens: number
 }
 
@@ -266,6 +278,7 @@ export interface UsageReport {
   timeline: TimelinePoint[]
   top_queries: QueryStats[]
   queries_without_results: QueryStats[]
+  top_products: ProductStats[]
 }
 
 export interface SystemMetrics extends UsageReport {
@@ -477,6 +490,7 @@ export interface CatalogProduct {
   price: number | null
   currency: string | null
   stock: number | null
+  allow_out_of_stock_order: boolean
   category: string | null
   website_url: string | null
   image_128_url: string | null
@@ -554,8 +568,10 @@ export interface SearchResult {
   name: string;
   price: number;
   stock: number;
+  in_stock: boolean;
   category: string;
   image_url?: string;
+  url?: string | null;
 }
 
 export async function testSemanticSearch(query: string, companyId: string, apiKey: string, sessionId?: string): Promise<SearchResult[]> {
@@ -578,6 +594,28 @@ export async function testSemanticSearch(query: string, companyId: string, apiKe
 
   const data = await response.json();
   return data.results;
+}
+
+// ==========================================
+// PRODUCT CLICKS (el comprador va a la página del producto en la tienda)
+// ==========================================
+
+export interface ProductClick {
+  company_id: string
+  variant_id: number
+  source: "search" | "chat"
+  session_id?: string
+}
+
+// `keepalive` termina el envío aunque la página cambie; un fallo nunca impide abrir la tienda
+export function trackProductClick(click: ProductClick, apiKey?: string): void {
+  if (!apiKey) return
+  fetch(RAG_ENDPOINTS.clicks, {
+    method: "POST",
+    keepalive: true,
+    headers: { "Content-Type": "application/json", "x-api-key": apiKey },
+    body: JSON.stringify(click),
+  }).catch(() => {})
 }
 
 // ==========================================

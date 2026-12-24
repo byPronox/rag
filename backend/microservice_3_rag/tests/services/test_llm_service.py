@@ -57,6 +57,12 @@ def test_catalog_context_has_tags_stock_link_and_categories():
     assert "general suggestions" in context and "Tecnologia, Cocina" in context
 
 
+def test_regression_the_assistant_knows_which_products_are_sold_without_stock():
+    line = build_catalog_context([{**PRODUCTS[1], "allow_out_of_stock_order": True}], []).split("[P1]")[1]
+    assert "Available to buy" in line
+    assert "OUT OF STOCK" not in line and "units" not in line
+
+
 def test_catalog_context_without_products():
     assert NO_PRODUCTS_CONTEXT in build_catalog_context([], [])
 

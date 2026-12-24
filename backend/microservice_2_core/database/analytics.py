@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from database.queries import EVERYONE, Scope
 from models.schema import (
     ChatHistory,
+    ProductClick,
     ProductEmbedding,
     ProductSyncVersion,
     SearchHistory,
@@ -48,7 +49,8 @@ def _as_utc(value: datetime) -> datetime:
 
 def _first_record_at(db: Session, scope: Scope) -> datetime | None:
     dates = [
-        db.query(func.min(table.created_at)).filter(*scope.of(table)).scalar() for table in (ChatHistory, SearchHistory)
+        db.query(func.min(table.created_at)).filter(*scope.of(table)).scalar()
+        for table in (ChatHistory, SearchHistory, ProductClick)
     ]
     return min((_as_utc(date) for date in dates if date), default=None)
 
@@ -89,6 +91,12 @@ def usage_totals(db: Session, period: Period, scope: Scope) -> dict:
         func.avg(SearchHistory.latency_ms),
     ).filter(*period.contains(SearchHistory.created_at), *scope.of(SearchHistory)).one()
 
+    clicks, from_search, from_chat = db.query(
+        func.count(ProductClick.id),
+        func.count(ProductClick.id).filter(ProductClick.source == "search"),
+        func.count(ProductClick.id).filter(ProductClick.source == "chat"),
+    ).filter(*period.contains(ProductClick.created_at), *scope.of(ProductClick)).one()
+
     return {
         "chats": chats,
         "conversations": conversations,
@@ -98,6 +106,9 @@ def usage_totals(db: Session, period: Period, scope: Scope) -> dict:
         "searches_without_results": without_results,
         "search_success_rate": round(100 * (measured - without_results) / measured, 1) if measured else None,
         "avg_search_latency_ms": _to_int(search_latency),
+        "clicks": clicks,
+        "clicks_from_search": from_search,
+        "clicks_from_chat": from_chat,
     }
 
 
@@ -116,6 +127,7 @@ def usage_timeline(db: Session, period: Period, scope: Scope) -> list[dict]:
         func.count(SearchHistory.id),
         func.count(SearchHistory.id).filter(SearchHistory.results_count == 0),
     )
+    clicks = _count_by_bucket(db, period, scope, ProductClick, func.count(ProductClick.id))
     timeline = []
     for index in range(ceil((period.end - period.start) / period.bucket)):
         total, without_results = searches.get(index, (0, 0))
@@ -124,6 +136,7 @@ def usage_timeline(db: Session, period: Period, scope: Scope) -> list[dict]:
             "chats": chats.get(index, (0,))[0],
             "searches": total,
             "searches_without_results": without_results,
+            "clicks": clicks.get(index, (0,))[0],
         })
     return timeline
 
@@ -144,6 +157,14 @@ def top_queries(db: Session, period: Period, scope: Scope, only_without_results:
     ]
 
 
+def top_products(db: Session, period: Period, scope: Scope) -> list[dict]:
+    clicks = func.count(ProductClick.id).label("clicks")
+    rows = db.query(ProductClick.variant_id, func.max(ProductClick.product_name).label("name"), clicks).filter(
+        *period.contains(ProductClick.created_at), *scope.of(ProductClick),
+    ).group_by(ProductClick.user_id, ProductClick.variant_id).order_by(clicks.desc(), "name").limit(TOP_RESULTS)
+    return [row._asdict() for row in rows]
+
+
 def usage_report(db: Session, time_range: str, utc_offset: int, scope: Scope = EVERYONE) -> dict:
     period = build_period(db, time_range, utc_offset, scope)
     return {
@@ -154,7 +175,13 @@ def usage_report(db: Session, time_range: str, utc_offset: int, scope: Scope = E
         "timeline": usage_timeline(db, period, scope),
         "top_queries": top_queries(db, period, scope),
         "queries_without_results": top_queries(db, period, scope, only_without_results=True),
+        "top_products": top_products(db, period, scope),
     }
+
+
+def _count_by_tenant(db: Session, period: Period, table) -> dict[int, int]:
+    return dict(db.query(table.user_id, func.count(table.id)).filter(
+        *period.contains(table.created_at)).group_by(table.user_id).all())
 
 
 def tenant_activity(db: Session, period: Period) -> list[dict]:
@@ -163,18 +190,19 @@ def tenant_activity(db: Session, period: Period) -> list[dict]:
         func.count(ChatHistory.id).filter(IS_QUESTION).label("total"),
         func.coalesce(func.sum(ChatHistory.tokens_used), 0).label("tokens"),
     ).filter(*period.contains(ChatHistory.created_at)).group_by(ChatHistory.user_id)}
-    searches = dict(db.query(SearchHistory.user_id, func.count(SearchHistory.id)).filter(
-        *period.contains(SearchHistory.created_at)).group_by(SearchHistory.user_id).all())
+    searches = _count_by_tenant(db, period, SearchHistory)
+    clicks = _count_by_tenant(db, period, ProductClick)
 
     activity = [
         {
             "email": email,
             "chats": chats[user_id].total if user_id in chats else 0,
             "searches": searches.get(user_id, 0),
+            "clicks": clicks.get(user_id, 0),
             "tokens": chats[user_id].tokens if user_id in chats else 0,
         }
         for user_id, email, role in db.query(User.id, User.email, User.role).order_by(User.email)
-        if role == "user" or user_id in chats or user_id in searches
+        if role == "user" or user_id in chats or user_id in searches or user_id in clicks
     ]
     return sorted(activity, key=lambda row: row["chats"] + row["searches"], reverse=True)
 

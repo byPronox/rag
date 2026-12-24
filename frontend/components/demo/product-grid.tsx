@@ -85,9 +85,10 @@ interface ProductGridProps {
   isSearching?: boolean
   hasSearched?: boolean
   showAuthCTA?: boolean
+  onOpenProduct?: (product: Product) => void
 }
 
-export function ProductGrid({ products = [], isSearching = false, hasSearched = false, showAuthCTA = false }: ProductGridProps) {
+export function ProductGrid({ products = [], isSearching = false, hasSearched = false, showAuthCTA = false, onOpenProduct }: ProductGridProps) {
   
   if (isSearching) {
     return (
@@ -148,13 +149,13 @@ export function ProductGrid({ products = [], isSearching = false, hasSearched = 
     <section className="grid grid-cols-1 md:grid-cols-12 gap-6 animate-in fade-in slide-in-from-bottom-4">
       {featuredProduct && (
         <div className="col-span-1 md:col-span-8">
-          <ProductCard product={featuredProduct} variant="featured" />
+          <ProductCard product={featuredProduct} variant="featured" onOpen={onOpenProduct} />
         </div>
       )}
       
       {secondaryProducts.map((product) => (
         <div key={product.id} className="col-span-1 md:col-span-4 h-full">
-          <ProductCard product={product} />
+          <ProductCard product={product} onOpen={onOpenProduct} />
         </div>
       ))}
     </section>
