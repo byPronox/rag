@@ -61,6 +61,8 @@ RESPONSE_RULES = """[PRODUCT CARD FORMAT]
 - The catalog above is only a selection for this message and the store has more products: never say that there
   are no more products to recommend.
 - Products marked OUT OF STOCK can be mentioned only as currently unavailable.
+- Write plain, short sentences. The chat only understands **bold** for a few key words, lines that start with "- " and
+  full links to contact pages: never use tables, headings or code.
 - If you do not recommend any product, do not use the marker."""
 
 LLM_SECURITY_REMINDER = (
@@ -84,6 +86,7 @@ _TAG = re.compile(
     r"\s*(?:\[{1,2}\s*P\s?\d+(?:\s*(?:,|;|&|/|y|and)\s*P?\s?\d+)*\s*\]{1,2}"
     r"|\(\s*P\d+(?:\s*(?:,|;|&|/|y|and)\s*P\d+)*\s*\))"
 )
+_BOLD_TAG = re.compile(rf"\*\*(?:{_TAG.pattern})+\s*\*\*")
 _PRODUCTS_MARKER = re.compile(
     r"[*_`]*\[{1,2}\s*PRODUCTS?\b\s*:?(?P<tags>(?:[^\[\]\n]|\[[^\[\]\n]*\])*)(?:\]+[*_`]*|(?=\n)|$)", re.IGNORECASE
 )
@@ -266,7 +269,7 @@ def products_described_in(reply, products):
 
 def extract_references(reply, products):
     cited = _unique(product for match in _TAG.finditer(reply) for product in _products_by_tag(match.group(), products))
-    clean_reply = _UNFINISHED_TAG.sub("", _TAG.sub("", reply))
+    clean_reply = _UNFINISHED_TAG.sub("", _TAG.sub("", _BOLD_TAG.sub("", reply)))
     clean_reply = re.sub(r"[ \t]{2,}", " ", clean_reply).strip()
 
     if not cited:

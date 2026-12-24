@@ -1,9 +1,10 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Bot, MessageSquare, Send, Sparkles, Store, User } from "lucide-react"
+import { Bot, MessageSquare, Sparkles, Store } from "lucide-react"
 import { BrandColorPicker } from "@/components/user/brand-color-picker"
 import { WidgetConfigPage } from "@/components/user/widget-config-page"
+import { WidgetPreview } from "@/components/user/widget-preview"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -12,7 +13,7 @@ import { getModels, type AIModel } from "@/lib/api"
 import { useAuth } from "@/lib/auth-context"
 import { useActiveCompany } from "@/lib/company-context"
 import { chatbotSnippet } from "@/lib/embed-code"
-import { CHAT_ICONS, useCompanyConfig, type WidgetConfig } from "@/lib/use-company-config"
+import { CHAT_ICONS, useCompanyConfig } from "@/lib/use-company-config"
 
 const ICONS = { Bot, MessageSquare, Sparkles, Store }
 const MAX_WELCOME = 500
@@ -44,63 +45,6 @@ function ModelSelect({ value, onChange }: { value: string; onChange: (model: str
       {isUnavailable && (
         <p className="text-xs text-amber-700">Your current model is no longer available. Please choose another one.</p>
       )}
-    </div>
-  )
-}
-
-function ChatPreview({ config }: { config: WidgetConfig }) {
-  const Icon = ICONS[config.chat_icon]
-  const color = { backgroundColor: config.theme_color }
-
-  return (
-    <div aria-hidden className="w-full max-w-[400px] h-[600px] bg-card border border-border rounded-3xl shadow-xl relative overflow-hidden">
-      <div className="h-12 bg-muted/50 border-b border-border flex items-center gap-1.5 px-4">
-        <div className="w-3 h-3 rounded-full bg-red-400" />
-        <div className="w-3 h-3 rounded-full bg-amber-400" />
-        <div className="w-3 h-3 rounded-full bg-green-400" />
-      </div>
-      <div className="p-6 space-y-4 opacity-40">
-        <div className="h-8 w-3/4 bg-muted rounded-md" />
-        <div className="h-32 w-full bg-muted rounded-xl" />
-      </div>
-
-      <div className="absolute bottom-5 inset-x-4 flex flex-col items-end gap-4">
-        <div className="w-full bg-card border border-border rounded-xl shadow-lg flex flex-col overflow-hidden">
-          <div className="px-4 py-3 flex items-center gap-2 text-white" style={color}>
-            <Icon className="w-5 h-5" />
-            <span className="text-sm font-medium">Assistant</span>
-          </div>
-          <div className="p-4 space-y-4 h-72 overflow-y-auto">
-            <div className="flex gap-3">
-              <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-white" style={color}>
-                <Icon className="w-4 h-4" />
-              </div>
-              <div className="max-w-[75%] px-3 py-2 rounded-xl rounded-tl-none text-sm bg-muted text-foreground whitespace-pre-wrap break-words">
-                {config.welcome_message || "…"}
-              </div>
-            </div>
-            <div className="flex gap-3 flex-row-reverse">
-              <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-white" style={color}>
-                <User className="w-4 h-4" />
-              </div>
-              <div className="max-w-[75%] px-3 py-2 rounded-xl rounded-tr-none text-sm text-white" style={color}>
-                I&apos;m looking for a product.
-              </div>
-            </div>
-          </div>
-          <div className="p-3 border-t border-border flex items-center gap-2">
-            <div className="flex-1 h-9 rounded-full border border-border px-4 flex items-center text-xs text-muted-foreground">
-              Ask about products...
-            </div>
-            <div className="h-9 w-9 rounded-full flex items-center justify-center text-white" style={color}>
-              <Send className="w-4 h-4" />
-            </div>
-          </div>
-        </div>
-        <div className="w-14 h-14 rounded-full shadow-lg flex items-center justify-center text-white" style={color}>
-          <Icon className="w-6 h-6" />
-        </div>
-      </div>
     </div>
   )
 }
@@ -205,7 +149,13 @@ export default function ChatbotConfigPage() {
           </Card>
         </>
       )}
-      preview={(config) => <ChatPreview config={config} />}
+      preview={(config) => (
+        <WidgetPreview
+          kind="chat"
+          config={config}
+          hint="This is the exact widget you will paste in your store. Send a message to see how your products look: the answer is a sample and does not use tokens."
+        />
+      )}
     />
   )
 }

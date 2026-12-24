@@ -4,11 +4,13 @@ import { useState } from "react"
 import { ExternalLink, Star, Image as ImageIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import Image from "next/image"
+import { formatPrice } from "@/lib/format"
 
 export interface Product {
   id: string
   name: string
   price: number
+  currency?: string | null
   description: string
   image: string
   url?: string
@@ -103,7 +105,7 @@ export function ProductCard({ product, variant = "default", onOpen }: ProductCar
                 font-black text-primary whitespace-nowrap
               `}
             >
-              ${product.price.toFixed(2)}
+              {formatPrice(product.price, product.currency ?? null)}
             </span>
           </div>
           

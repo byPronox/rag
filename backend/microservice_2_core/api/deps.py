@@ -1,6 +1,7 @@
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, Security, status
+from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
 from sqlalchemy.orm import Session
 
@@ -14,6 +15,12 @@ from security.jwt_handler import decode_access_token
 BEARER_PREFIX = "Bearer "
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+session_cookie = APIKeyCookie(
+    name=settings.SESSION_COOKIE_NAME, scheme_name="SessionCookie", auto_error=False,
+    description="Cookie HttpOnly que entrega el inicio de sesión")
+bearer_token = HTTPBearer(
+    scheme_name="BearerToken", bearerFormat="JWT", auto_error=False, description="El mismo token en Authorization")
 
 DbSession = Annotated[Session, Depends(get_db)]
 
@@ -32,13 +39,11 @@ def _unauthorized(detail: str) -> HTTPException:
     )
 
 
-def get_token_from_request(request: Request) -> str:
-    token = request.cookies.get(settings.SESSION_COOKIE_NAME)
-    if not token:
-        authorization = request.headers.get("Authorization") or ""
-        token = authorization if authorization.startswith(BEARER_PREFIX) else ""
-
-    token = token.removeprefix(BEARER_PREFIX)
+def get_token_from_request(
+    cookie: Annotated[str | None, Security(session_cookie)] = None,
+    bearer: Annotated[HTTPAuthorizationCredentials | None, Security(bearer_token)] = None,
+) -> str:
+    token = (cookie or "").removeprefix(BEARER_PREFIX) or (bearer.credentials if bearer else "")
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
     return token

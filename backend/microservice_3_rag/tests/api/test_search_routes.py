@@ -62,6 +62,15 @@ def test_regression_blank_query_is_not_saved_as_a_failed_search(test_client, moc
     mock_db_session.execute.assert_not_called()
 
 
+def test_regression_empty_filters_do_not_count_as_a_failed_search(test_client, mock_db_session, setup):
+    setup["search"].return_value = []
+    assert post(test_client, category="Cocina").json()["count"] == 0
+    mock_db_session.execute.assert_not_called()
+
+    post(test_client)
+    assert mock_db_session.execute.call_args.args[1]["count"] == 0
+
+
 def test_inactive_company_returns_404(test_client, setup):
     setup["company"].side_effect = HTTPException(status_code=404, detail="Company configuration not found")
     assert post(test_client).status_code == 404

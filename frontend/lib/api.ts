@@ -570,11 +570,40 @@ export interface SearchResult {
   stock: number;
   in_stock: boolean;
   category: string;
+  currency?: string | null;
   image_url?: string;
   url?: string | null;
 }
 
-export async function testSemanticSearch(query: string, companyId: string, apiKey: string, sessionId?: string): Promise<SearchResult[]> {
+export interface SearchFilters {
+  category?: string
+  min_price?: number
+  max_price?: number
+}
+
+export interface SearchFilterOptions {
+  categories: string[]
+  min_price: number | null
+  max_price: number | null
+  currency: string | null
+}
+
+export async function getSearchFilters(companyId: string, apiKey: string): Promise<SearchFilterOptions> {
+  const response = await fetch(`${RAG_ENDPOINTS.search}filters?company_id=${encodeURIComponent(companyId)}`, {
+    headers: { "x-api-key": apiKey },
+  })
+  if (!response.ok) throw new Error("The search filters are not available.")
+  return response.json()
+}
+
+export async function testSemanticSearch(
+  query: string,
+  companyId: string,
+  apiKey: string,
+  sessionId?: string,
+  filters: SearchFilters = {},
+  signal?: AbortSignal,
+): Promise<SearchResult[]> {
   const url = `${RAG_ENDPOINTS.search}`;
 
   if (!apiKey) throw new Error("Missing API key for the search.");
@@ -585,7 +614,8 @@ export async function testSemanticSearch(query: string, companyId: string, apiKe
       "Content-Type": "application/json",
       "x-api-key": apiKey
     },
-    body: JSON.stringify({ query: query, company_id: companyId, session_id: sessionId }),
+    body: JSON.stringify({ query: query, company_id: companyId, session_id: sessionId, ...filters }),
+    signal,
   });
 
   if (!response.ok) {

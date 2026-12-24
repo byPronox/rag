@@ -30,6 +30,7 @@ from schemas.pydantic_models import (
     GlobalSettingsResponse,
     GlobalSettingsUpdate,
     LogPage,
+    MessageResponse,
     PasswordReset,
     PlatformResponse,
     PlatformUpdate,
@@ -120,12 +121,12 @@ def get_all_users(db: DbSession):
     ]
 
 
-@router.post("/users", summary="Crear un usuario (tenant o administrador)")
+@router.post("/users", response_model=MessageResponse, summary="Crear un usuario (tenant o administrador)")
 def create_user_by_admin(data: UserCreate, db: DbSession):
     return register_user(data, db)
 
 
-@router.delete("/users/{user_id}", summary="Desactivar un usuario y sus compañías")
+@router.delete("/users/{user_id}", response_model=MessageResponse, summary="Desactivar un usuario y sus compañías")
 def deactivate_user(user_id: int, admin: CurrentAdmin, db: DbSession):
     if admin.id == user_id:
         raise HTTPException(status_code=400, detail="You cannot deactivate your own account.")
@@ -133,7 +134,11 @@ def deactivate_user(user_id: int, admin: CurrentAdmin, db: DbSession):
     return {"message": "User deactivated successfully."}
 
 
-@router.post("/users/{user_id}/reactivate", summary="Reactivar un usuario y sus compañías")
+@router.post(
+    "/users/{user_id}/reactivate",
+    response_model=MessageResponse,
+    summary="Reactivar un usuario y sus compañías",
+)
 def reactivate_user(user_id: int, db: DbSession):
     user = _get_user(db, user_id)
     if not user.is_active:
@@ -141,7 +146,11 @@ def reactivate_user(user_id: int, db: DbSession):
     return {"message": "User reactivated successfully."}
 
 
-@router.put("/users/{user_id}/password", summary="Asignar una nueva contraseña a un usuario")
+@router.put(
+    "/users/{user_id}/password",
+    response_model=MessageResponse,
+    summary="Asignar una nueva contraseña a un usuario",
+)
 def reset_user_password(user_id: int, data: PasswordReset, response: Response, admin: CurrentAdmin, db: DbSession):
     user = _get_user(db, user_id)
     change_password(db, user, data.new_password)
@@ -179,7 +188,7 @@ def get_platforms(db: DbSession):
     ]
 
 
-@router.put("/platforms/{platform_id}", summary="Activar o desactivar una plataforma")
+@router.put("/platforms/{platform_id}", response_model=MessageResponse, summary="Activar o desactivar una plataforma")
 def update_platform_status(platform_id: str, data: PlatformUpdate, db: DbSession):
     platform = _get_platform(db, platform_id)
     if not data.is_active and platform.id == _get_settings(db).default_platform:
@@ -189,7 +198,11 @@ def update_platform_status(platform_id: str, data: PlatformUpdate, db: DbSession
     return {"message": "Platform updated successfully."}
 
 
-@router.put("/platforms/{platform_id}/default", summary="Elegir la plataforma predeterminada")
+@router.put(
+    "/platforms/{platform_id}/default",
+    response_model=MessageResponse,
+    summary="Elegir la plataforma predeterminada",
+)
 def set_default_platform(platform_id: str, db: DbSession):
     platform = _get_platform(db, platform_id)
     if not platform.is_active:
@@ -233,7 +246,7 @@ def _fetch_groq_models(api_key: str) -> list[dict]:
         raise HTTPException(status_code=502, detail="Could not connect to Groq. Please try again later.") from exc
 
 
-@router.post("/models/sync", summary="Registrar los modelos disponibles en Groq")
+@router.post("/models/sync", response_model=MessageResponse, summary="Registrar los modelos disponibles en Groq")
 def sync_models_with_groq(db: DbSession):
     global_settings = _get_settings(db)
     if not global_settings or not global_settings.groq_api_key:

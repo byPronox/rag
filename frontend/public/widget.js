@@ -90,9 +90,7 @@
         console.warn("RAG Chatbot: Usando defaults. Error:", err);
     }
 
-    // El color termina dentro del CSS: solo se aceptan colores hex
-    if (!/^#[0-9a-fA-F]{3,8}$/.test(color)) color = "#8b5cf6";
-    const selectedSvg = icons[iconName] || icons.Bot;
+    let selectedSvg = icons[iconName] || icons.Bot;
 
     // 5. CSS Súper Moderno (Estilo Tailwind + Animaciones)
     const style = document.createElement('style');
@@ -104,8 +102,9 @@
         #rag-chat-window { position: relative; display: none; width: 360px; height: 550px; background: #ffffff; border-radius: 16px; box-shadow: 0 12px 28px rgba(0,0,0,0.15); flex-direction: column; overflow: hidden; margin-bottom: 20px; border: 1px solid #e5e7eb; transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s; transform-origin: bottom right; }
 
         /* Header */
-        #rag-chat-header { background: ${color}; color: white; padding: 16px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.1); }
+        #rag-chat-header { background: var(--rag-color); color: white; padding: 16px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.1); }
         .rag-header-title { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; }
+        .rag-header-icon { display: flex; }
         .rag-header-title svg { width: 20px; height: 20px; }
         .rag-header-actions { display: flex; align-items: center; gap: 4px; }
         #rag-chat-new[hidden] { display: none; }
@@ -115,7 +114,7 @@
 
         /* Área de Mensajes */
         #rag-chat-body { position: relative; flex: 1; min-height: 0; display: flex; }
-        #rag-scroll-down { position: absolute; bottom: 12px; right: 16px; width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 1px solid #e5e7eb; background: #ffffff; color: ${color}; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 8px rgba(0,0,0,0.15); transition: background 0.15s; }
+        #rag-scroll-down { position: absolute; bottom: 12px; right: 16px; width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 1px solid #e5e7eb; background: #ffffff; color: var(--rag-color); cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 8px rgba(0,0,0,0.15); transition: background 0.15s; }
         #rag-scroll-down[hidden] { display: none; }
         #rag-scroll-down:hover { background: #f3f4f6; }
         #rag-scroll-down svg { width: 16px; height: 16px; }
@@ -125,13 +124,14 @@
         .rag-msg-row { display: flex; gap: 12px; max-width: 100%; }
         .rag-msg-user-row { flex-direction: row-reverse; }
 
-        .rag-avatar { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 50%; color: white; flex-shrink: 0; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .rag-avatar { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--rag-color); color: white; flex-shrink: 0; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
         .rag-avatar svg { width: 16px; height: 16px; }
 
         /* Burbujas */
         .rag-bubble { padding: 10px 14px; font-size: 14px; line-height: 1.5; max-width: 75%; word-wrap: break-word; white-space: pre-line; }
         .rag-bubble-bot { background: #f3f4f6; color: #1f2937; border-radius: 16px 16px 16px 4px; border: 1px solid #e5e7eb; }
-        .rag-bubble-user { background: ${color}; color: white; border-radius: 16px 16px 4px 16px; box-shadow: 0 2px 4px ${color}40; }
+        .rag-bubble-user { background: var(--rag-color); color: white; border-radius: 16px 16px 4px 16px; box-shadow: 0 2px 4px color-mix(in srgb, var(--rag-color) 25%, transparent); }
+        .rag-bubble a { color: var(--rag-color); font-weight: 500; text-decoration: underline; overflow-wrap: anywhere; }
         .rag-bubble-wide { flex: 1; min-width: 0; max-width: none; }
 
         /* Lista compacta de productos dentro de la burbuja */
@@ -143,10 +143,10 @@
         .rag-quote { display: flex; align-items: center; gap: 8px; margin: 0 -6px 6px; padding: 6px; border-radius: 8px; border-left: 2px solid rgba(255,255,255,0.8); background: rgba(255,255,255,0.2); font-size: 12px; line-height: 1.35; white-space: normal; }
         .rag-quote svg { width: 14px; height: 14px; flex-shrink: 0; }
         .rag-quote span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-        #rag-quote-bar { display: flex; align-items: center; gap: 8px; margin: 10px 16px; padding: 6px; border-radius: 8px; border-left: 4px solid ${color}; background: #f3f4f6; }
+        #rag-quote-bar { display: flex; align-items: center; gap: 8px; margin: 10px 16px; padding: 6px; border-radius: 8px; border-left: 4px solid var(--rag-color); background: #f3f4f6; }
         #rag-quote-bar[hidden] { display: none; }
         .rag-product { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 6px; border-radius: 12px; border: 1px solid #e5e7eb; background: #ffffff; cursor: pointer; text-align: left; font-family: inherit; transition: background 0.15s, border-color 0.15s; }
-        .rag-product:hover { background: #f9fafb; border-color: ${color}60; }
+        .rag-product:hover { background: #f9fafb; border-color: color-mix(in srgb, var(--rag-color) 38%, transparent); }
         .rag-product:hover .rag-product-chevron { transform: translateX(2px); }
         .rag-product-thumb { width: 40px; height: 40px; border-radius: 8px; background: #f3f4f6; border: 1px solid #e5e7eb; display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; color: #9ca3af; }
         .rag-product-thumb img { width: 100%; height: 100%; object-fit: cover; }
@@ -154,14 +154,14 @@
         .rag-product-info { flex: 1; min-width: 0; }
         .rag-product-name { margin: 0; font-size: 12px; font-weight: 500; color: #111827; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .rag-product-meta { display: flex; align-items: center; gap: 6px; }
-        .rag-product-price { font-size: 12px; font-weight: 600; color: ${color}; }
+        .rag-product-price { font-size: 12px; font-weight: 600; color: var(--rag-color); }
         .rag-badge-out { white-space: nowrap; font-size: 10px; padding: 0 6px; border-radius: 4px; background: #e5e7eb; color: #6b7280; }
         .rag-product-chevron { width: 16px; height: 16px; color: #9ca3af; flex-shrink: 0; transition: transform 0.15s; }
 
         /* Vista de detalle (ocupa todo el chat) */
         .rag-detail { position: absolute; inset: 0; z-index: 5; background: #ffffff; display: flex; flex-direction: column; animation: rag-zoom-in 0.2s ease-out; }
         @keyframes rag-zoom-in { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
-        .rag-detail-header { background: ${color}; color: white; padding: 16px; display: flex; justify-content: space-between; align-items: center; }
+        .rag-detail-header { background: var(--rag-color); color: white; padding: 16px; display: flex; justify-content: space-between; align-items: center; }
         .rag-detail-back { display: flex; align-items: center; gap: 6px; background: transparent; border: none; color: white; cursor: pointer; font-size: 14px; font-weight: 500; font-family: inherit; padding: 4px 8px; margin-left: -8px; border-radius: 6px; transition: background 0.2s; }
         .rag-detail-back:hover { background: rgba(255,255,255,0.2); }
         .rag-detail-back svg { width: 16px; height: 16px; }
@@ -173,7 +173,7 @@
         .rag-detail-title { margin: 0; font-size: 16px; font-weight: 600; color: #111827; line-height: 1.35; }
         .rag-detail-cat { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; padding: 2px 8px; border-radius: 4px; background: #f3f4f6; color: #6b7280; flex-shrink: 0; }
         .rag-detail-price-row { display: flex; justify-content: space-between; align-items: center; }
-        .rag-detail-price { font-size: 18px; font-weight: 700; color: ${color}; }
+        .rag-detail-price { font-size: 18px; font-weight: 700; color: var(--rag-color); }
         .rag-detail-stock { font-size: 12px; font-weight: 500; color: #059669; }
         .rag-detail-stock.out { color: #6b7280; }
         .rag-detail-desc { margin: 0; font-size: 14px; line-height: 1.6; color: #4b5563; white-space: pre-line; }
@@ -181,7 +181,7 @@
         .rag-detail-ask:hover { background: #f3f4f6; }
         .rag-detail-ask svg { width: 16px; height: 16px; }
         .rag-detail-footer { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid #e5e7eb; background: #f9fafb; }
-        .rag-detail-cta { display: flex; align-items: center; justify-content: center; gap: 8px; flex: 1; height: 40px; border-radius: 9999px; background: ${color}; color: white; font-size: 14px; font-weight: 500; text-decoration: none; box-shadow: 0 2px 6px ${color}50; transition: transform 0.2s; }
+        .rag-detail-cta { display: flex; align-items: center; justify-content: center; gap: 8px; flex: 1; height: 40px; border-radius: 9999px; background: var(--rag-color); color: white; font-size: 14px; font-weight: 500; text-decoration: none; box-shadow: 0 2px 6px color-mix(in srgb, var(--rag-color) 31%, transparent); transition: transform 0.2s; }
         .rag-detail-cta:hover { transform: scale(1.02); }
         .rag-detail-cta svg { width: 16px; height: 16px; }
         .rag-detail-cta.disabled { opacity: 0.5; pointer-events: none; }
@@ -189,15 +189,15 @@
         /* Input Area */
         #rag-chat-input-container { display: flex; padding: 12px 16px; border-top: 1px solid #e5e7eb; background: #f9fafb; gap: 10px; align-items: center; }
         #rag-chat-input { flex: 1; padding: 10px 16px; border: 1px solid #e5e7eb; border-radius: 9999px; outline: none; font-size: 14px; transition: all 0.2s; background: white; }
-        #rag-chat-input:focus { border-color: ${color}; box-shadow: 0 0 0 3px ${color}20; }
-        #rag-chat-send { background: ${color}; color: white; border: none; width: 36px; height: 36px; border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: transform 0.2s, opacity 0.2s; flex-shrink: 0; box-shadow: 0 2px 6px ${color}50; }
+        #rag-chat-input:focus { border-color: var(--rag-color); box-shadow: 0 0 0 3px color-mix(in srgb, var(--rag-color) 13%, transparent); }
+        #rag-chat-send { background: var(--rag-color); color: white; border: none; width: 36px; height: 36px; border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: transform 0.2s, opacity 0.2s; flex-shrink: 0; box-shadow: 0 2px 6px color-mix(in srgb, var(--rag-color) 31%, transparent); }
         #rag-chat-send:hover { transform: scale(1.05); }
         #rag-chat-send:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
         #rag-chat-send svg { width: 16px; height: 16px; position: relative; left: -1px; }
 
         /* Botón Flotante (Widget) */
-        #rag-widget-btn { width: 60px; height: 60px; background: ${color}; color: white; border-radius: 50%; border: none; cursor: pointer; box-shadow: 0 4px 16px ${color}60; display: flex; align-items: center; justify-content: center; float: right; transition: transform 0.2s, box-shadow 0.2s; }
-        #rag-widget-btn:hover { transform: scale(1.05); box-shadow: 0 6px 20px ${color}80; }
+        #rag-widget-btn { width: 60px; height: 60px; background: var(--rag-color); color: white; border-radius: 50%; border: none; cursor: pointer; box-shadow: 0 4px 16px color-mix(in srgb, var(--rag-color) 38%, transparent); display: flex; align-items: center; justify-content: center; float: right; transition: transform 0.2s, box-shadow 0.2s; }
+        #rag-widget-btn:hover { transform: scale(1.05); box-shadow: 0 6px 20px color-mix(in srgb, var(--rag-color) 50%, transparent); }
         #rag-widget-btn svg { width: 26px; height: 26px; }
 
         /* Animación de Pensando (Los 3 puntitos suaves) */
@@ -225,7 +225,7 @@
         <div id="rag-chat-window">
             <div id="rag-chat-header">
                 <div class="rag-header-title">
-                    ${selectedSvg}
+                    <span class="rag-header-icon" data-rag-icon>${selectedSvg}</span>
                     <span>AI Assistant</span>
                 </div>
                 <div class="rag-header-actions">
@@ -243,8 +243,11 @@
                 <button id="rag-chat-send" aria-label="Send">${icons.Send}</button>
             </div>
         </div>
-        <button id="rag-widget-btn" aria-label="Open chat">${selectedSvg}</button>
+        <button id="rag-widget-btn" data-rag-icon aria-label="Open chat">${selectedSvg}</button>
     `;
+    // El color termina dentro del CSS: solo se aceptan colores hex
+    const setColor = (value) => container.style.setProperty('--rag-color', /^#[0-9a-f]{3,8}$/i.test(value || '') ? value : '#8b5cf6');
+    setColor(color);
     document.body.appendChild(container);
 
     // Elementos del DOM
@@ -314,6 +317,36 @@
     };
 
     const safeUrl = (url) => (typeof url === 'string' && /^https?:\/\//i.test(url)) ? url : null;
+
+    // Texto enriquecido del asistente: **negritas**, viñetas y enlaces. Se arma con nodos, nunca con HTML.
+    // Las mismas reglas están en frontend/lib/rich-text.tsx (demo)
+    const RICH_TEXT = /\*\*([^*\n]+)\*\*|\[([^[\]\n]+)\]\((https?:\/\/[^\s()]+)\)|\b((?:https?:\/\/|www\.|wa\.me\/)[^\s<>()[\]"*]*[^\s<>()[\]"*.,;:!?])/gi;
+    const createLink = (text, url) => {
+        const link = el('a', '', text);
+        link.href = /^https?:/i.test(url) ? url : 'https://' + url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        return link;
+    };
+    const appendInline = (node, text) => {
+        let position = 0;
+        for (const match of text.matchAll(RICH_TEXT)) {
+            node.append(text.slice(position, match.index));
+            if (match[1]) {
+                const strong = el('strong');
+                appendInline(strong, match[1]);
+                node.append(strong);
+            } else {
+                node.append(match[3] ? createLink(match[2], match[3]) : createLink(match[4], match[4]));
+            }
+            position = match.index + match[0].length;
+        }
+        node.append(text.slice(position));
+    };
+    const appendRichText = (node, text) => {
+        const lines = text.replace(/^[ \t]*[-*][ \t]+/gm, '• ').replace(/^#{1,6}[ \t]+(.+)$/gm, (_, title) => `**${title.replace(/\*\*/g, '')}**`);
+        appendInline(node, lines);
+    };
 
     // Imagen con respaldo: si no carga, se muestra un ícono de bolsa
     const imageBox = (className, src, alt) => {
@@ -460,6 +493,8 @@
         return list;
     }
 
+    let welcomeBubble = null;
+
     // 8. Función Constructora de Mensajes (con Avatares). Bot: texto, tarjetas y texto final.
     const addMessage = (msg, persist = true) => {
         const isUser = msg.role === 'user';
@@ -470,8 +505,8 @@
         // Avatar
         const avatar = document.createElement('div');
         avatar.className = 'rag-avatar';
-        avatar.style.background = color;
         avatar.innerHTML = isUser ? icons.User : selectedSvg;
+        if (!isUser) avatar.dataset.ragIcon = '';
 
         // Burbuja
         const bubble = document.createElement('div');
@@ -482,10 +517,11 @@
             quote.appendChild(el('span', '', msg.quote));
             bubble.appendChild(quote);
         }
-        if (msg.text) bubble.appendChild(document.createTextNode(msg.text));
+        if (msg.text && isUser) bubble.append(msg.text);
+        else if (msg.text) appendRichText(bubble, msg.text);
         if (products.length) {
             bubble.appendChild(productList(products));
-            if (msg.after) bubble.appendChild(document.createTextNode(msg.after));
+            if (msg.after) appendRichText(bubble, msg.after);
         }
 
         row.appendChild(avatar);
@@ -493,6 +529,7 @@
         messages.appendChild(row);
         scrollToBottom();
         if (isUser) newChatBtn.hidden = false;
+        if (msg.isWelcome) welcomeBubble = bubble;
 
         if (persist) {
             history.push(msg);
@@ -501,7 +538,7 @@
     };
 
     // Mensaje de bienvenida o conversación previa de esta pestaña
-    const showWelcome = () => addMessage({ role: 'bot', text: welcomeMessage }, false);
+    const showWelcome = () => addMessage({ role: 'bot', text: welcomeMessage, isWelcome: true }, false);
     if (history.length) {
         history.forEach(m => addMessage(m, false));
     } else {
@@ -544,7 +581,7 @@
         const typingRow = document.createElement('div');
         typingRow.className = 'rag-msg-row';
         typingRow.innerHTML = `
-            <div class="rag-avatar" style="background: ${color}">${selectedSvg}</div>
+            <div class="rag-avatar" data-rag-icon>${selectedSvg}</div>
             <div class="rag-bubble rag-bubble-bot" style="padding: 12px 16px;">
                 <div class="rag-typing">
                     <div class="rag-dot"></div>
@@ -607,4 +644,19 @@
             else toggle();
         }
     });
+
+    // La vista previa del panel usa este mismo archivo y cambia la apariencia sin recargar
+    window.RagChatWidget = {
+        update(settings) {
+            setColor(settings.color);
+            selectedSvg = icons[settings.icon] || icons.Bot;
+            container.querySelectorAll('[data-rag-icon]').forEach(node => { node.innerHTML = selectedSvg; });
+            welcomeMessage = settings.welcomeMessage;
+            if (welcomeBubble) {
+                welcomeBubble.replaceChildren();
+                appendRichText(welcomeBubble, welcomeMessage);
+            }
+        }
+    };
+    window.dispatchEvent(new Event('rag-chat-ready'));
 })();

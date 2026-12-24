@@ -85,10 +85,11 @@ interface ProductGridProps {
   isSearching?: boolean
   hasSearched?: boolean
   showAuthCTA?: boolean
+  hasFilters?: boolean
   onOpenProduct?: (product: Product) => void
 }
 
-export function ProductGrid({ products = [], isSearching = false, hasSearched = false, showAuthCTA = false, onOpenProduct }: ProductGridProps) {
+export function ProductGrid({ products = [], isSearching = false, hasSearched = false, showAuthCTA = false, hasFilters = false, onOpenProduct }: ProductGridProps) {
   
   if (isSearching) {
     return (
@@ -131,7 +132,11 @@ export function ProductGrid({ products = [], isSearching = false, hasSearched = 
       <div className="flex flex-col items-center justify-center py-20 text-center border border-dashed border-border rounded-2xl bg-muted/20">
         <Box className="h-16 w-16 text-muted-foreground mb-4 opacity-50" />
         <h3 className="text-xl font-medium text-foreground">No semantic matches found</h3>
-        <p className="text-muted-foreground mt-2 max-w-md">The AI couldn't find products matching your query in the current catalog.</p>
+        <p className="text-muted-foreground mt-2 max-w-md">
+          {hasFilters
+            ? "No products match your query with these filters. Try a wider price range or another category."
+            : "The AI couldn't find products matching your query in the current catalog."}
+        </p>
       </div>
     )
   }

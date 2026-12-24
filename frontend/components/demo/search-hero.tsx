@@ -1,17 +1,16 @@
 "use client"
 
-import { useState } from "react"
 import { Sparkles } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 
 interface SearchHeroProps {
-  onSearch?: (query: string) => void
+  query: string
+  onQueryChange: (query: string) => void
+  onSearch: (query: string) => void
 }
 
-export function SearchHero({ onSearch }: SearchHeroProps) {
-  const [query, setQuery] = useState("")
-  
+export function SearchHero({ query, onQueryChange, onSearch }: SearchHeroProps) {
   const suggestedQueries = [
     "Ergonomic seating",
     "Noise-cancelling headphones", 
@@ -19,7 +18,7 @@ export function SearchHero({ onSearch }: SearchHeroProps) {
   ]
   
   const handleSearch = () => {
-    if (query.trim() && onSearch) {
+    if (query.trim()) {
       onSearch(query)
     }
   }
@@ -47,7 +46,8 @@ export function SearchHero({ onSearch }: SearchHeroProps) {
           placeholder="e.g. 'A minimalist desk lamp that matches a walnut wood table'"
           type="text"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          maxLength={300}
+          onChange={(e) => onQueryChange(e.target.value)}
           onKeyDown={handleKeyDown}
         />
         <Button 
@@ -67,8 +67,8 @@ export function SearchHero({ onSearch }: SearchHeroProps) {
           <button
             key={suggestion}
             onClick={() => {
-              setQuery(suggestion)
-              if (onSearch) onSearch(suggestion)
+              onQueryChange(suggestion)
+              onSearch(suggestion)
             }}
             className="bg-[var(--surface-container-lowest)] text-[var(--on-surface)] text-xs font-medium px-3 py-1 rounded-lg border border-[var(--outline-variant)] hover:bg-[var(--surface-container)] transition-colors"
           >

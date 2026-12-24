@@ -5,10 +5,12 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.deps import verify_request_origin
+from api.responses import ADMIN_RESPONSES, TENANT_RESPONSES
 from api.routes import admin_routes, api_keys, auth_routes, user_routes
 from config.settings import settings
 from database.connection import init_db
 from database.seed import seed_initial_data
+from schemas.pydantic_models import MessageResponse
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("core.main")
@@ -50,11 +52,11 @@ async def protect_responses(request: Request, call_next):
 
 
 app.include_router(auth_routes.router, prefix="/api/v1/auth", tags=["Autenticación"])
-app.include_router(api_keys.router, prefix="/api/v1/apikeys", tags=["API Keys"])
-app.include_router(admin_routes.router, prefix="/api/v1/admin", tags=["Admin"])
-app.include_router(user_routes.router, prefix="/api/v1/user", tags=["Tenant User"])
+app.include_router(api_keys.router, prefix="/api/v1/apikeys", tags=["API Keys"], responses=TENANT_RESPONSES)
+app.include_router(admin_routes.router, prefix="/api/v1/admin", tags=["Admin"], responses=ADMIN_RESPONSES)
+app.include_router(user_routes.router, prefix="/api/v1/user", tags=["Tenant User"], responses=TENANT_RESPONSES)
 
 
-@app.get("/", summary="Estado del servicio")
+@app.get("/", response_model=MessageResponse, summary="Estado del servicio")
 def read_root():
     return {"message": "Microservicio Core API funcionando de forma segura."}

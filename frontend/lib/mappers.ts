@@ -13,6 +13,7 @@ export function mapSearchResultToProduct(result: SearchResult): Product {
     id: result.variant_id.toString(),
     name: result.name,
     price: result.price,
+    currency: result.currency,
     description: `Category: ${result.category || 'General'} | ${availability(result)} | SKU: ${result.sku}`,
     image: result.image_url || "", // Idealmente pon aquí una URL a una imagen "placeholder" por defecto
     url: isWebUrl(result.url) ? result.url : undefined,

@@ -18,6 +18,7 @@ from schemas.pydantic_models import (
     CompanyMetricsResponse,
     CompanyResponse,
     LogPage,
+    MessageResponse,
     PasswordUpdate,
     SearchLog,
 )
@@ -148,7 +149,7 @@ def get_search_history(db: DbSession, filters: HistoryFilters, page: PageParam, 
     return logs.searches(db, filters, page, has_results)
 
 
-@router.put("/settings/password", summary="Cambiar la contraseña propia")
+@router.put("/settings/password", response_model=MessageResponse, summary="Cambiar la contraseña propia")
 def update_user_password(data: PasswordUpdate, response: Response, current_user: CurrentUser, db: DbSession):
     if not verify_password(data.current_password, current_user.hashed_password):
         raise HTTPException(status_code=400, detail="Current password is incorrect.")
@@ -159,7 +160,7 @@ def update_user_password(data: PasswordUpdate, response: Response, current_user:
     return {"message": "Password updated successfully."}
 
 
-@router.post("/settings/logout-all", summary="Cerrar sesión en todos los dispositivos")
+@router.post("/settings/logout-all", response_model=MessageResponse, summary="Cerrar sesión en todos los dispositivos")
 def logout_all_devices(response: Response, current_user: CurrentUser, db: DbSession):
     current_user.token_version += 1
     db.commit()

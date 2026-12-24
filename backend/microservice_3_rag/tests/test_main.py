@@ -45,6 +45,8 @@ def test_regression_every_endpoint_is_documented():
     for path, operations in schema["paths"].items():
         for operation in operations.values():
             assert re.search("[a-z]", operation["summary"])
+            if "204" not in operation["responses"]:
+                assert operation["responses"]["200"]["content"]["application/json"]["schema"]
             if path.startswith("/api/") and "204" not in operation["responses"]:
                 assert "$ref" in operation["responses"]["200"]["content"]["application/json"]["schema"]
                 assert {"401", "404", "503"} <= set(operation["responses"])

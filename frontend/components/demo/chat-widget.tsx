@@ -8,6 +8,7 @@ import {
 import { useAuth } from "@/lib/auth-context"
 import { useCompany } from "@/lib/company-context"
 import { getCompanyConfig, sendRagMessage, trackProductClick, RagProduct } from "@/lib/api"
+import { RichText } from "@/lib/rich-text"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import Link from "next/link"
@@ -418,11 +419,11 @@ export function ChatWidget() {
                           <span className="line-clamp-2">{msg.quote.name}</span>
                         </div>
                       )}
-                      {msg.text}
+                      {msg.isUser ? msg.text : <RichText text={msg.text} color={config.color} />}
                       {hasProducts && (
                         <ProductList products={msg.products!} color={config.color} onSelect={setSelectedProduct} onReply={replyToProduct} labels={labels} />
                       )}
-                      {hasProducts && msg.after}
+                      {hasProducts && msg.after && <RichText text={msg.after} color={config.color} />}
                     </div>
                   </div>
                 )

@@ -96,6 +96,12 @@ def test_regression_product_links_become_cards(raw, before, after, ids):
     assert "ngrok" not in reply["plain"]
 
 
+def test_regression_a_bold_tag_leaves_no_loose_asterisks():
+    reply = compose_reply("Te va a servir **[P1]** y es **muy liviano**", LINKED)
+    assert reply["before"] == "Te va a servir y es **muy liviano**"
+    assert [product["variant_id"] for product in reply["products"]] == [80]
+
+
 def test_other_links_of_the_store_are_kept():
     text = "Escríbenos a https://wa.me/593999999 o a https://x.ngrok-free.dev/contactus"
     assert compose_reply(text, LINKED)["before"] == text

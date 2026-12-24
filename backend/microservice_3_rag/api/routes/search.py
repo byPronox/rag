@@ -53,7 +53,8 @@ def semantic_search(request: SearchRequest, background_tasks: BackgroundTasks, d
     results = search_products(db, user_id, request.company_id, query, vector, params, filters=filters)
 
     latency_ms = int((time.perf_counter() - start) * 1000)
-    background_tasks.add_task(save_search_history_background, user_id, request, results, latency_ms)
+    if results or not any(filters.values()):
+        background_tasks.add_task(save_search_history_background, user_id, request, results, latency_ms)
     log.info("search company=%s results=%d latency_ms=%d", request.company_id, len(results), latency_ms)
     return {"query": query, "count": len(results), "results": [public_product(product) for product in results]}
 

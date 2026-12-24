@@ -9,6 +9,15 @@ class ErrorResponse(BaseModel):
     detail: str
 
 
+class MessageResponse(BaseModel):
+    message: str
+
+
+class HealthResponse(BaseModel):
+    status: str
+    embedding_model: str
+
+
 class ProductResponse(BaseModel):
     variant_id: int
     sku: Optional[str] = None

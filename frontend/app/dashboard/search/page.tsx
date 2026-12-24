@@ -1,55 +1,14 @@
 "use client"
 
-import { Search, ShoppingBag, Sparkles } from "lucide-react"
+import { Sparkles } from "lucide-react"
 import { BrandColorPicker } from "@/components/user/brand-color-picker"
 import { WidgetConfigPage } from "@/components/user/widget-config-page"
+import { WidgetPreview } from "@/components/user/widget-preview"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/lib/auth-context"
 import { useActiveCompany } from "@/lib/company-context"
 import { searchSnippet } from "@/lib/embed-code"
 import { useCompanyConfig } from "@/lib/use-company-config"
-
-const SAMPLE_RESULTS = [
-  { name: "Sport Earphones", price: "$39.90", category: "Audio" },
-  { name: "Wireless Headband Headphones", price: "$54.50", category: "Audio" },
-  { name: "Running Belt for Phone", price: "$12.00", category: "Sports" },
-]
-
-function SearchPreview({ color }: { color: string }) {
-  return (
-    <div aria-hidden className="w-full max-w-[480px] h-[420px] bg-card border border-border rounded-xl shadow-xl overflow-hidden">
-      <div className="h-16 border-b border-border flex items-center px-6 font-bold text-xl tracking-tight">STORE</div>
-      <div className="p-6">
-        <div
-          className="flex items-center h-11 px-4 gap-2 rounded-full border"
-          style={{ borderColor: color, boxShadow: `0 0 0 3px ${color}20` }}
-        >
-          <Search className="w-4 h-4 text-muted-foreground" />
-          <span className="text-sm text-foreground truncate">music while running</span>
-        </div>
-        <div className="mt-2 border border-border rounded-xl shadow-lg overflow-hidden">
-          <div className="px-4 py-2 bg-muted/50 border-b border-border flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-            <Sparkles className="w-3.5 h-3.5" style={{ color }} />
-            Sample results
-          </div>
-          <div className="p-2 space-y-1">
-            {SAMPLE_RESULTS.map((product, index) => (
-              <div key={product.name} className={`flex items-center gap-3 p-2 rounded-lg ${index === 0 ? "bg-muted/50" : ""}`}>
-                <div className="w-12 h-12 bg-muted rounded-md flex items-center justify-center shrink-0 border border-border">
-                  <ShoppingBag className="w-5 h-5 text-muted-foreground opacity-50" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-sm font-medium truncate" style={index === 0 ? { color } : undefined}>{product.name}</p>
-                  <p className="text-xs text-muted-foreground">{product.price} · {product.category}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
 
 export default function SemanticSearchConfigPage() {
   const company = useActiveCompany()
@@ -91,7 +50,13 @@ export default function SemanticSearchConfigPage() {
           </CardContent>
         </Card>
       )}
-      preview={(config) => <SearchPreview color={config.theme_color} />}
+      preview={(config) => (
+        <WidgetPreview
+          kind="search"
+          config={config}
+          hint="This is the exact widget you will paste in your store, with products of your catalog. Results are samples: try real searches in the demo."
+        />
+      )}
     />
   )
 }

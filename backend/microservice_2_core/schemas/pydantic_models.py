@@ -9,6 +9,14 @@ Greeting = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
 Instructions = Annotated[str, StringConstraints(strip_whitespace=True, max_length=8000)]
 
 
+class ErrorResponse(BaseModel):
+    detail: str
+
+
+class MessageResponse(BaseModel):
+    message: str
+
+
 class UserCreate(BaseModel):
     email: AccountEmail
     password: NewPassword
@@ -45,8 +53,18 @@ class UserLoginResponse(BaseModel):
     api_key: str | None = None
 
 
-class ApiKeyResponse(BaseModel):
-    message: str
+class SignedInUser(BaseModel):
+    id: int
+    email: str
+    role: str
+    is_active: bool
+
+
+class LoginResponse(MessageResponse):
+    user: SignedInUser
+
+
+class ApiKeyResponse(MessageResponse):
     api_key: str
 
 

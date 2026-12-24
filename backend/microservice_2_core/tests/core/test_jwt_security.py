@@ -1,7 +1,7 @@
 import pytest
-from fastapi import Request, HTTPException
+from fastapi import HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
 from jose import jwt
-from unittest.mock import MagicMock
 from api.deps import get_token_from_request, get_current_user, get_current_admin
 from security.jwt_handler import verify_password, get_password_hash, generate_api_key
 from config.settings import settings
@@ -22,26 +22,17 @@ def test_api_key_generation():
 
 
 def test_get_token_from_cookie():
-    request = MagicMock(spec=Request)
-    request.cookies.get.return_value = "Bearer valid_token_123"
-    token = get_token_from_request(request)
-    assert token == "valid_token_123"
+    assert get_token_from_request(cookie="Bearer valid_token_123") == "valid_token_123"
 
 
 def test_get_token_from_header():
-    request = MagicMock(spec=Request)
-    request.cookies.get.return_value = None
-    request.headers.get.return_value = "Bearer header_token_456"
-    token = get_token_from_request(request)
-    assert token == "header_token_456"
+    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials="header_token_456")
+    assert get_token_from_request(bearer=credentials) == "header_token_456"
 
 
 def test_get_token_missing():
-    request = MagicMock(spec=Request)
-    request.cookies.get.return_value = None
-    request.headers.get.return_value = None
     with pytest.raises(HTTPException) as exc:
-        get_token_from_request(request)
+        get_token_from_request()
     assert exc.value.status_code == 401
 
 

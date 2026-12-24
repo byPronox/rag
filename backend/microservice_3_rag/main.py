@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.routes import chat, clicks, search
-from api.schemas import ErrorResponse
+from api.schemas import ErrorResponse, HealthResponse, MessageResponse
 from config.settings import settings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -30,11 +30,11 @@ app.include_router(chat.router, prefix="/api/v1/chat", tags=["Conversational Cha
 app.include_router(clicks.router, prefix="/api/v1/clicks", tags=["Product Clicks"], responses=ERROR_RESPONSES)
 
 
-@app.get("/", summary="Estado del servicio")
+@app.get("/", response_model=MessageResponse, summary="Estado del servicio")
 def read_root():
     return {"message": "Microservicio Inference API funcionando"}
 
 
-@app.get("/health", summary="Salud del servicio y modelo de embeddings en uso")
+@app.get("/health", response_model=HealthResponse, summary="Salud del servicio y modelo de embeddings en uso")
 def health():
     return {"status": "ok", "embedding_model": settings.EMBEDDING_MODEL}
