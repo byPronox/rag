@@ -26,7 +26,8 @@ so nothing is missing or unavailable. Do not list products."""
 NO_PRODUCTS_CONTEXT = "No catalog product matches the current message. This only matters if the customer asked for one."
 
 QUOTED_CONTEXT = """The customer is replying to the product card of [P1]. "It", "this", "how many" or "what color" refer
-to [P1]: answer about [P1] with its data, and if the data does not say it, tell the customer so."""
+to [P1]: answer about [P1] with its data, and if the data does not say it, tell the customer so. If they want to know
+more about it, explain what it is for and its main features from its Details: the card already shows price and stock."""
 
 SUGGESTIONS_CONTEXT = """Products marked SUGGESTION were not found by the customer's words: they are a varied sample of
 the store. Recommend them when the customer wants recommendations, ideas, a list or other options. If the customer
@@ -47,7 +48,10 @@ RESPONSE_RULES = """[PRODUCT CARD FORMAT]
     2) On its own line, the marker with the tags of the recommended products, best first:
        [[PRODUCTS: P1, P3]]
     3) Optionally, one short follow-up sentence.
-  Do NOT repeat prices, stock or links in the text unless the customer explicitly asks for them.
+  Do NOT repeat prices or stock in the text unless the customer explicitly asks for them.
+- Never write the web address of a product, even if the customer asks for the link: the card opens the product in the
+  store. To invite the customer to see it or buy it, end the sentence with a colon ("You can buy it here:") and write
+  the marker on the next line.
 - If you mention a single catalog product inside a sentence, write its tag right after the name,
   e.g. "Redmi Buds [P2]".
 - Never name a catalog product without its tag or the marker: the customer would not see its card and would
@@ -114,8 +118,6 @@ def _catalog_line(position, product):
         parts.append(f"Category: {product['category']}")
     parts.append(f"Price: {product.get('price', 0):,.2f} {product.get('currency') or ''}".rstrip())
     parts.append(_availability(product))
-    if product.get("url"):
-        parts.append(f"Link: {product['url']}")
     is_quoted = origin == "quoted"
     max_chars = settings.CHAT_QUOTED_DESCRIPTION_CHARS if is_quoted else settings.CHAT_DESCRIPTION_CHARS
     description = clean_description(product.get("description"), max_chars, with_specifications=is_quoted)
@@ -274,6 +276,37 @@ def extract_references(reply, products):
     return clean_reply, cited
 
 
+def _address(url):
+    return re.sub(r"^https?://", "", re.split(r"[?#]", url)[0], flags=re.IGNORECASE).rstrip("/").lower()
+
+
+def _links_to_cards(reply, products):
+    positions = {}
+    for position, product in enumerate(products, start=1):
+        if product.get("url"):
+            positions.setdefault(_address(product["url"]), position)
+    if not positions:
+        return reply
+    addresses = "|".join(map(re.escape, sorted(positions, key=len, reverse=True)))
+    link = re.compile(
+        rf"(?:\[(?P<label>[^\[\]\n]+)\]\(|[(<*_`]*)(?:https?://)?(?P<address>{addresses})(?![\w-])"
+        r"[^\s\[\]()<>]*[)>]?(?P<end>[.,;]?)", re.IGNORECASE)
+    needs_marker = not _PRODUCTS_MARKER.search(reply)
+
+    def card(match):
+        nonlocal needs_marker
+        tag = f"[P{positions[match['address'].lower()]}]"
+        label = match["label"]
+        if label and not re.fullmatch(r"\s*P\s?\d+\s*", label):
+            return f"{label} {tag}{match['end']}"
+        if label or not needs_marker:
+            return f" {tag}"
+        needs_marker = False
+        return f" {tag}\n[[PRODUCTS:]]\n"
+
+    return link.sub(card, reply)
+
+
 def split_card_list(text, products):
     names = {product["name"].strip() for product in products}
     names = sorted(names | {_VARIANT_SUFFIX.sub("", name) for name in names}, key=len, reverse=True)
@@ -298,7 +331,7 @@ def _plain_reply(before, products, after):
 
 
 def compose_reply(raw_reply, products):
-    raw_reply = raw_reply.translate(_BRACKETS)
+    raw_reply = _links_to_cards(raw_reply.translate(_BRACKETS), products)
     marker = _PRODUCTS_MARKER.search(raw_reply)
     if not marker:
         clean, recommended = extract_references(raw_reply, products)
@@ -310,6 +343,7 @@ def compose_reply(raw_reply, products):
     after, cited_after = extract_references(_PRODUCTS_MARKER.sub("", raw_reply[marker.end():]), products)
     recommended = _products_by_tag(marker.group("tags"), products) or _unique(cited_before + cited_after)
     before, after = _without_card_list(before, recommended), _without_card_list(after, recommended)
+    after = "" if re.fullmatch(_LIST_SEPARATOR, after) else re.sub(r"\s*:$", ".", after)
     names = ", ".join(product["name"].strip() for product in recommended)
     plain = "\n".join(part for part in (before, names, after) if part)
     return {"before": before, "after": after, "products": recommended, "plain": plain}

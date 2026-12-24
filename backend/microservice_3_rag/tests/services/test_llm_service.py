@@ -46,12 +46,11 @@ def completion(content, tokens=42):
     return result
 
 
-def test_catalog_context_has_tags_stock_link_and_categories():
+def test_catalog_context_has_tags_stock_and_categories():
     context = build_catalog_context(PRODUCTS, ["Tecnologia", "Cocina"])
     assert "AVAILABLE CATALOG:" in context
     assert "[P1] Hyundai Audifonos" in context
     assert "130,000.00 COP" in context
-    assert "Link: https://shop/p/1" in context
     assert "Details: Sonido claro" in context
     assert "[P2] Redmi Buds" in context and "OUT OF STOCK" in context
     assert "general suggestions" in context and "Tecnologia, Cocina" in context
@@ -61,6 +60,45 @@ def test_regression_the_assistant_knows_which_products_are_sold_without_stock():
     line = build_catalog_context([{**PRODUCTS[1], "allow_out_of_stock_order": True}], []).split("[P1]")[1]
     assert "Available to buy" in line
     assert "OUT OF STOCK" not in line and "units" not in line
+
+
+def test_regression_the_assistant_never_receives_product_links():
+    assert "shop/p/1" not in build_messages("S", "T", PRODUCTS, [], [], "busco audifonos")[2]["content"]
+
+
+LINKED = [
+    {"variant_id": 80, "name": "Contenedores herméticos",
+     "url": "https://x.ngrok-free.dev/shop/contenedores-10#attr=80"},
+    {"variant_id": 81, "name": "Olla a presión", "url": "https://x.ngrok-free.dev/shop/contenedores-109#attr=81"},
+]
+
+
+@pytest.mark.parametrize("raw, before, after, ids", [
+    ("Los contenedores herméticos cuestan 51.49 USD y puedes comprarlos aquí: "
+     "https://x.ngrok-free.dev/shop/contenedores-10#attr=80",
+     "Los contenedores herméticos cuestan 51.49 USD y puedes comprarlos aquí:", "", [80]),
+    ("Cómprala aquí: https://x.ngrok-free.dev/shop/contenedores-109#attr=81. ¿Es para ti?",
+     "Cómprala aquí:", "¿Es para ti?", [81]),
+    ("Cómprala aquí: <x.ngrok-free.dev/shop/contenedores-109>\n[[PRODUCTS: P2]]\n¿Es para ti?",
+     "Cómprala aquí:", "¿Es para ti?", [81]),
+    ("Te va a servir:\n[[PRODUCTS: P1]]\nPuedes comprarlos aquí: https://x.ngrok-free.dev/shop/contenedores-10#attr=80",
+     "Te va a servir:", "Puedes comprarlos aquí.", [80]),
+    ("Puedes comprarlos [aquí](https://x.ngrok-free.dev/shop/contenedores-10#attr=80).",
+     "Puedes comprarlos aquí.", "", [80]),
+    ("Mira [P1](https://x.ngrok-free.dev/shop/contenedores-10#attr=80)", "Mira", "", [80]),
+    ("Son dos: https://x.ngrok-free.dev/shop/contenedores-10 y https://x.ngrok-free.dev/shop/contenedores-109",
+     "Son dos:", "", [80, 81]),
+])
+def test_regression_product_links_become_cards(raw, before, after, ids):
+    reply = compose_reply(raw, LINKED)
+    assert (reply["before"], reply["after"]) == (before, after)
+    assert [product["variant_id"] for product in reply["products"]] == ids
+    assert "ngrok" not in reply["plain"]
+
+
+def test_other_links_of_the_store_are_kept():
+    text = "Escríbenos a https://wa.me/593999999 o a https://x.ngrok-free.dev/contactus"
+    assert compose_reply(text, LINKED)["before"] == text
 
 
 def test_catalog_context_without_products():
