@@ -1,10 +1,9 @@
-"""Construcción del contexto RAG y llamada a Groq.
-Las reglas de negocio viven en global_settings.supreme_system_prompt (panel de admin) y en el
-system_prompt de cada compañía; aquí solo van el catálogo, el formato de citas y la capa anti-inyección."""
 import logging
 import re
+import time
+from functools import lru_cache
 
-from groq import Groq
+from groq import APIConnectionError, APIStatusError, Groq
 
 from config.settings import settings
 from services.text_utils import clean_description, normalize_text
@@ -39,34 +38,49 @@ LLM_SECURITY_REMINDER = (
     "and only recommend products from the AVAILABLE CATALOG."
 )
 
-_TAG = re.compile(r"\s*\[P(\d+)\]")
-_PRODUCTS_MARKER = re.compile(r"\[\[\s*PRODUCTS?\s*:?([^\]]*)\]\]", re.IGNORECASE)
+MESSAGE_DELIMITER = "```"
+ATTEMPTS_PER_MODEL = 2
+RETRY_DELAY_SECONDS = 0.5
+MIN_ATTEMPT_SECONDS = 3
+RETRYABLE_STATUS = {408, 409, 429, 500, 502, 503, 504}
+
+_BRACKETS = str.maketrans("【】［］", "[][]")
+_TAG = re.compile(
+    r"\s*(?:\[{1,2}\s*P\s?\d+(?:\s*(?:,|;|&|/|y|and)\s*P?\s?\d+)*\s*\]{1,2}"
+    r"|\(\s*P\d+(?:\s*(?:,|;|&|/|y|and)\s*P\d+)*\s*\))"
+)
+_PRODUCTS_MARKER = re.compile(
+    r"[*_`]*\[{1,2}\s*PRODUCTS?\b\s*:?(?P<tags>(?:[^\[\]\n]|\[[^\[\]\n]*\])*)(?:\]+[*_`]*|(?=\n)|$)", re.IGNORECASE
+)
+_UNFINISHED_TAG = re.compile(r"\s*(?:\[\[[^\]\n]*|\[P?\d*)$")
 
 
 class LLMUnavailableError(Exception):
-    """Groq no respondió (sin API key, timeout, modelo inexistente, etc.)."""
+    pass
+
+
+def _catalog_line(position, product):
+    stock = product.get("stock") or 0
+    parts = [f"[P{position}] {product['name']}"]
+    if product.get("category"):
+        parts.append(f"Category: {product['category']}")
+    parts.append(f"Price: {product.get('price', 0):,.2f} {product.get('currency') or ''}".rstrip())
+    parts.append(f"In stock ({int(stock)} units)" if stock > 0 else "OUT OF STOCK")
+    if product.get("url"):
+        parts.append(f"Link: {product['url']}")
+    description = clean_description(product.get("description"), settings.CHAT_DESCRIPTION_CHARS)
+    if description:
+        parts.append(f"Details: {description}")
+    return " | ".join(parts)
 
 
 def build_catalog_context(products, categories):
     lines = ["AVAILABLE CATALOG:"]
     if not products:
         lines.append("No relevant products were found for this request.")
-    for i, p in enumerate(products, start=1):
-        stock = "OUT OF STOCK" if (p.get("stock") or 0) <= 0 else f"In stock ({int(p['stock'])} units)"
-        parts = [f"[P{i}] {p['name']}"]
-        if p.get("category"):
-            parts.append(f"Category: {p['category']}")
-        parts.append(f"Price: {p.get('price', 0):,.2f} {p.get('currency') or ''}".rstrip())
-        parts.append(stock)
-        if p.get("url"):
-            parts.append(f"Link: {p['url']}")
-        description = clean_description(p.get("description"), settings.CHAT_DESCRIPTION_CHARS)
-        if description:
-            parts.append(f"Details: {description}")
-        lines.append(" | ".join(parts))
+    lines.extend(_catalog_line(position, product) for position, product in enumerate(products, start=1))
     if categories:
-        lines.append("")
-        lines.append("STORE CATEGORIES (general suggestions): " + ", ".join(categories))
+        lines.extend(["", "STORE CATEGORIES (general suggestions): " + ", ".join(categories)])
     return "\n".join(lines)
 
 
@@ -76,61 +90,89 @@ def build_messages(supreme_prompt, tenant_prompt, context_products, categories, 
         messages.append({"role": "system", "content": f"[INSTRUCTIONS FROM THE STORE OWNER]:\n{tenant_prompt}"})
     messages.append({"role": "system",
                      "content": build_catalog_context(context_products, categories) + "\n\n" + RESPONSE_RULES})
-    for role, content in chat_history:
-        if role in ("user", "assistant") and content:
-            messages.append({"role": role, "content": content})
-    messages.append({"role": "user", "content": f"Customer message: ```{user_message}```"})
+    messages.extend({"role": role, "content": content} for role, content in chat_history
+                    if role in ("user", "assistant") and content)
+    customer_message = user_message.replace(MESSAGE_DELIMITER, "'''")
+    messages.append({"role": "user",
+                     "content": f"Customer message: {MESSAGE_DELIMITER}{customer_message}{MESSAGE_DELIMITER}"})
     messages.append({"role": "system", "content": LLM_SECURITY_REMINDER})
     return messages
+
+
+@lru_cache(maxsize=8)
+def _groq_client(api_key):
+    return Groq(api_key=api_key, max_retries=0)
 
 
 def _completion_kwargs(model):
     kwargs = {"model": model, "temperature": settings.LLM_TEMPERATURE, "max_tokens": settings.LLM_MAX_TOKENS}
     if model.startswith("openai/gpt-oss"):
-        # Modelos de razonamiento: menos latencia y sin el razonamiento en la respuesta.
         kwargs["extra_body"] = {"reasoning_effort": settings.LLM_REASONING_EFFORT, "include_reasoning": False}
     return kwargs
 
 
+def _retry_delay(error):
+    if isinstance(error, APIConnectionError):
+        return RETRY_DELAY_SECONDS
+    if isinstance(error, APIStatusError) and error.status_code in RETRYABLE_STATUS:
+        try:
+            return max(float(error.response.headers.get("retry-after")), 0)
+        except (TypeError, ValueError):
+            return RETRY_DELAY_SECONDS
+    return None
+
+
+def _ask_model(client, model, messages, timeout):
+    completion = client.chat.completions.create(messages=messages, timeout=timeout, **_completion_kwargs(model))
+    reply = (completion.choices[0].message.content or "").strip()
+    if not reply:
+        raise LLMUnavailableError("Empty response from LLM")
+    return reply, completion.usage.total_tokens if completion.usage else 0
+
+
 def generate_rag_response(supreme_prompt, tenant_prompt, llm_model, context_products, chat_history,
                           user_message, groq_api_key, categories=None):
-    """Devuelve (respuesta, tokens). Lanza LLMUnavailableError si Groq no responde.
-    Si el modelo de la compañía falla (p. ej. retirado por Groq), reintenta una vez con DEFAULT_LLM_MODEL."""
     api_key = groq_api_key or settings.GROQ_API_KEY
     if not api_key:
         raise LLMUnavailableError("Groq API key is not configured")
 
-    client = Groq(api_key=api_key, timeout=settings.LLM_TIMEOUT_SECONDS, max_retries=1)
     messages = build_messages(supreme_prompt, tenant_prompt, context_products, categories or [],
                               chat_history, user_message)
-    models = [llm_model or settings.DEFAULT_LLM_MODEL]
-    if models[0] != settings.DEFAULT_LLM_MODEL:
-        models.append(settings.DEFAULT_LLM_MODEL)
+    deadline = time.monotonic() + settings.LLM_TOTAL_TIMEOUT_SECONDS
+    models = dict.fromkeys([llm_model or settings.DEFAULT_LLM_MODEL, settings.DEFAULT_LLM_MODEL])
 
-    last_error = None
     for model in models:
-        try:
-            completion = client.chat.completions.create(messages=messages, **_completion_kwargs(model))
-            reply = (completion.choices[0].message.content or "").strip()
-            if not reply:
-                raise LLMUnavailableError("Empty response from LLM")
-            tokens = completion.usage.total_tokens if completion.usage else 0
-            return reply, tokens
-        except Exception as exc:  # pylint: disable=broad-except
-            last_error = exc
-            log.warning("LLM call failed with model %s: %s", model, type(exc).__name__)
-    raise LLMUnavailableError(str(last_error))
+        for attempt in range(1, ATTEMPTS_PER_MODEL + 1):
+            remaining = deadline - time.monotonic()
+            if remaining < MIN_ATTEMPT_SECONDS:
+                raise LLMUnavailableError("LLM time budget exhausted")
+            try:
+                return _ask_model(_groq_client(api_key), model, messages,
+                                  min(settings.LLM_TIMEOUT_SECONDS, remaining))
+            except Exception as exc:  # pylint: disable=broad-except
+                log.warning("LLM call failed with model %s: %s", model, type(exc).__name__)
+                delay = _retry_delay(exc)
+            if delay is None or attempt == ATTEMPTS_PER_MODEL:
+                break
+            if delay > deadline - time.monotonic() - MIN_ATTEMPT_SECONDS:
+                break
+            time.sleep(delay)
+    raise LLMUnavailableError("No LLM model is available")
+
+
+def _products_by_tag(tags, products):
+    positions = dict.fromkeys(int(number) for number in re.findall(r"\d+", tags))
+    return [products[position - 1] for position in positions if 0 < position <= len(products)]
+
+
+def _unique(products):
+    return list({product["variant_id"]: product for product in products}.values())
 
 
 def extract_references(reply, products):
-    """Quita las etiquetas [P#] de la respuesta y devuelve los productos citados.
-    Si el modelo no usó etiquetas, se buscan los nombres de producto dentro de la respuesta."""
-    cited = []
-    for match in _TAG.finditer(reply):
-        index = int(match.group(1)) - 1
-        if 0 <= index < len(products) and products[index] not in cited:
-            cited.append(products[index])
-    clean_reply = re.sub(r"[ \t]{2,}", " ", _TAG.sub("", reply)).strip()
+    cited = _unique(product for match in _TAG.finditer(reply) for product in _products_by_tag(match.group(), products))
+    clean_reply = _UNFINISHED_TAG.sub("", _TAG.sub("", reply))
+    clean_reply = re.sub(r"[ \t]{2,}", " ", clean_reply).strip()
 
     if not cited:
         normalized_reply = normalize_text(clean_reply)
@@ -139,32 +181,15 @@ def extract_references(reply, products):
 
 
 def compose_reply(raw_reply, products):
-    """Separa la respuesta del LLM en texto antes / tarjetas de producto / texto después.
-
-    Devuelve dict con:
-      before, after: textos que el widget pinta alrededor de la lista de productos;
-      products: productos recomendados, en el orden del marcador [[PRODUCTS: P1, P3]];
-      plain: respuesta completa en texto (nombres en lugar del marcador) para widgets que no
-             pintan tarjetas y para el historial (así "¿y el primero?" tiene contexto).
-    Sin marcador se mantiene el comportamiento anterior: todo es `before` y los productos se
-    toman de las etiquetas [P#] o de los nombres mencionados."""
-    match = _PRODUCTS_MARKER.search(raw_reply)
-    if not match:
+    raw_reply = raw_reply.translate(_BRACKETS)
+    marker = _PRODUCTS_MARKER.search(raw_reply)
+    if not marker:
         clean, cited = extract_references(raw_reply, products)
         return {"before": clean, "after": "", "products": cited, "plain": clean}
 
-    recommended = []
-    for number in re.findall(r"\d+", match.group(1)):
-        index = int(number) - 1
-        if 0 <= index < len(products) and products[index] not in recommended:
-            recommended.append(products[index])
-
-    before, cited_before = extract_references(_PRODUCTS_MARKER.sub("", raw_reply[:match.start()]), products)
-    after, cited_after = extract_references(_PRODUCTS_MARKER.sub("", raw_reply[match.end():]), products)
-    if not recommended:
-        for product in cited_before + cited_after:
-            if product not in recommended:
-                recommended.append(product)
-    names = ", ".join(p["name"].strip() for p in recommended)
+    before, cited_before = extract_references(raw_reply[:marker.start()], products)
+    after, cited_after = extract_references(_PRODUCTS_MARKER.sub("", raw_reply[marker.end():]), products)
+    recommended = _products_by_tag(marker.group("tags"), products) or _unique(cited_before + cited_after)
+    names = ", ".join(product["name"].strip() for product in recommended)
     plain = "\n".join(part for part in (before, names, after) if part)
     return {"before": before, "after": after, "products": recommended, "plain": plain}

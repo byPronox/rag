@@ -1,33 +1,23 @@
-"""Recuperación de candidatos (semántica + léxica) en pgvector y ranking final.
-La misma función sirve a la búsqueda y al chat; solo cambian los parámetros de RankingParams."""
 from sqlalchemy import text
 
 from config.settings import settings
 from services.ranking import RankingParams, rank_products
 from services.text_utils import clean_description, content_tokens
 
-# Quita tildes en SQL sin depender de la extensión unaccent (mismo largo en ambas cadenas).
-_ACCENTED = "áàäâéèëêíìïîóòöôúùüûñ"
-_PLAIN = "aaaaeeeeiiiioooouuuun"
-_LEGACY_HAYSTACK = (f"translate(lower(coalesce(display_name, '') || ' ' || coalesce(category, '')), "
-                    f"'{_ACCENTED}', '{_PLAIN}')")
+MIN_LEXICAL_CHARS = 3
+MIN_FUZZY_CHARS = 4
 
-# Se detecta una vez si la migración 004 está aplicada (keywords + search_text + pg_trgm), así MS3
-# funciona igual antes y después de aplicarla.
-_schema_features = None
+_TENANT_CATALOG = "user_id = :user_id AND company_id IN (:company_id, 'global')"
 
+_CANDIDATE_COLUMNS = """
+    variant_id, template_id, sku, display_name, description, price_included, currency, stock,
+    category, website_url, image_512_url, company_id, search_keywords, image_128_url,
+    1 - (embedding <=> CAST(:vector AS vector)) AS similarity
+"""
 
-def schema_features(db):
-    global _schema_features  # pylint: disable=global-statement
-    if _schema_features is None:
-        columns, trigram = db.execute(text("""
-            SELECT
-              (SELECT count(*) FROM information_schema.columns
-               WHERE table_name = 'product_embeddings' AND column_name IN ('search_text', 'search_keywords')),
-              (SELECT count(*) FROM pg_extension WHERE extname = 'pg_trgm')
-        """)).fetchone()
-        _schema_features = {"keywords": columns == 2, "trigram": columns == 2 and trigram == 1}
-    return _schema_features
+_MATCHED_WORDS = """
+    (SELECT count(*) FROM unnest(CAST(:patterns AS text[])) AS w(pattern) WHERE search_text LIKE w.pattern)
+"""
 
 
 def _params(min_similarity, relative_margin, limit):
@@ -51,7 +41,6 @@ def chat_params():
 
 
 def _build_filters(filters):
-    """Solo fragmentos fijos; los valores van como parámetros enlazados."""
     clauses, values = [], {}
     if filters.get("category"):
         clauses.append("lower(category) = lower(:category)")
@@ -64,64 +53,27 @@ def _build_filters(filters):
         values["max_price"] = filters["max_price"]
     if filters.get("in_stock_only"):
         clauses.append("stock > 0")
-    return "".join(f" AND {c}" for c in clauses), values
+    return "".join(f" AND {clause}" for clause in clauses), values
 
 
-def _lexical_condition(features, has_fuzzy_tokens):
-    """Coincidencia por palabra (LIKE) y, con pg_trgm, por similitud de trigramas para errores de tipeo."""
-    if not features["keywords"]:
-        return f"{_LEGACY_HAYSTACK} LIKE ANY(CAST(:patterns AS text[]))"
+def _lexical_condition(has_fuzzy_tokens):
     condition = "search_text LIKE ANY(CAST(:patterns AS text[]))"
-    if features["trigram"] and has_fuzzy_tokens:
+    if has_fuzzy_tokens:
         condition = (f"({condition} OR EXISTS (SELECT 1 FROM unnest(CAST(:fuzzy_tokens AS text[])) AS q(token) "
                      f"WHERE word_similarity(q.token, search_text) >= :fuzzy_threshold))")
     return condition
 
 
-def fetch_candidates(db, user_id, company_id, query, query_vector, filters=None, candidates=None):
-    """Los N más cercanos por vector + los que contienen palabras de la consulta en nombre, categoría o
-    keywords. Incluye los productos 'global' y solo vectores del modelo actual (evita mezclar espacios)."""
-    features = schema_features(db)
-    extra_where, values = _build_filters(filters or {})
-    where = ("user_id = :user_id AND company_id IN (:company_id, 'global') "
-             "AND embedding_model = :embedding_model AND embedding IS NOT NULL" + extra_where)
-    tokens = content_tokens(query)
-    patterns = [f"%{token}%" for token in tokens if len(token) >= 3]
-    fuzzy_tokens = [token for token in tokens if len(token) >= 4]
-
-    keywords_column = "search_keywords" if features["keywords"] else "CAST(NULL AS text[])"
-    columns = f"""
-        variant_id, template_id, sku, display_name, description, price_included, currency, stock,
-        category, website_url, image_512_url, company_id, {keywords_column}, image_128_url,
-        1 - (embedding <=> CAST(:vector AS vector)) AS similarity
-    """
-    sql = (f"(SELECT {columns} FROM product_embeddings WHERE {where} "
-           f"ORDER BY embedding <=> CAST(:vector AS vector) LIMIT :candidates)")
-    if patterns:
-        sql += (f" UNION (SELECT {columns} FROM product_embeddings WHERE {where} "
-                f"AND {_lexical_condition(features, bool(fuzzy_tokens))} LIMIT :candidates)")
-
-    rows = db.execute(text(sql), {
-        "user_id": user_id,
-        "company_id": company_id,
-        "embedding_model": settings.EMBEDDING_MODEL,
-        "vector": str(list(query_vector)),
-        "candidates": candidates or settings.SEARCH_CANDIDATES,
-        "patterns": patterns,
-        "fuzzy_tokens": fuzzy_tokens,
-        "fuzzy_threshold": settings.SEARCH_FUZZY_THRESHOLD,
-        **values,
-    }).fetchall()
-
-    return [{
+def _candidate(row):
+    return {
         "variant_id": row[0],
         "template_id": row[1],
         "sku": row[2],
         "name": row[3],
         "description": row[4],
-        "price": float(row[5]) if row[5] is not None else 0.0,
+        "price": float(row[5] or 0),
         "currency": row[6],
-        "stock": float(row[7]) if row[7] is not None else 0.0,
+        "stock": float(row[7] or 0),
         "category": row[8],
         "url": row[9],
         "image_url": row[10],
@@ -129,7 +81,35 @@ def fetch_candidates(db, user_id, company_id, query, query_vector, filters=None,
         "keywords": list(row[12] or []),
         "image_128_url": row[13],
         "similarity": float(row[14]),
-    } for row in rows]
+    }
+
+
+def fetch_candidates(db, user_id, company_id, query, query_vector, filters=None, candidates=None):
+    extra_where, filter_values = _build_filters(filters or {})
+    where = f"{_TENANT_CATALOG} AND embedding_model = :embedding_model AND embedding IS NOT NULL{extra_where}"
+    tokens = content_tokens(query)
+    patterns = [f"%{token}%" for token in tokens if len(token) >= MIN_LEXICAL_CHARS]
+    fuzzy_tokens = [token for token in tokens if len(token) >= MIN_FUZZY_CHARS]
+
+    select = f"SELECT {_CANDIDATE_COLUMNS} FROM product_embeddings WHERE {where}"
+    sql = f"({select} ORDER BY embedding <=> CAST(:vector AS vector) LIMIT :candidates)"
+    if patterns:
+        sql += (f" UNION ({select} AND {_lexical_condition(bool(fuzzy_tokens))} "
+                f"ORDER BY {_MATCHED_WORDS} DESC, embedding <=> CAST(:vector AS vector) LIMIT :lexical_candidates)")
+
+    rows = db.execute(text(sql), {
+        "user_id": user_id,
+        "company_id": company_id,
+        "embedding_model": settings.EMBEDDING_MODEL,
+        "vector": str(list(query_vector)),
+        "candidates": candidates or settings.SEARCH_CANDIDATES,
+        "lexical_candidates": settings.SEARCH_LEXICAL_CANDIDATES,
+        "patterns": patterns,
+        "fuzzy_tokens": fuzzy_tokens,
+        "fuzzy_threshold": settings.SEARCH_FUZZY_THRESHOLD,
+        **filter_values,
+    }).fetchall()
+    return [_candidate(row) for row in rows]
 
 
 def search_products(db, user_id, company_id, query, query_vector, params, filters=None):
@@ -138,16 +118,15 @@ def search_products(db, user_id, company_id, query, query_vector, params, filter
 
 
 def public_product(product, with_description=False):
-    """Campos que se exponen al widget/panel (sin keywords ni datos internos). El chat pide además una
-    descripción limpia y corta para la vista de detalle del producto."""
+    stock = product.get("stock") or 0.0
     data = {
         "variant_id": product["variant_id"],
         "sku": product.get("sku"),
         "name": (product.get("name") or "").strip(),
         "price": product.get("price", 0.0),
         "currency": product.get("currency"),
-        "stock": product.get("stock", 0.0),
-        "in_stock": (product.get("stock") or 0) > 0,
+        "stock": stock,
+        "in_stock": stock > 0,
         "category": product.get("category"),
         "image_url": product.get("image_url"),
         "image_128_url": product.get("image_128_url") or product.get("image_url"),
@@ -161,11 +140,24 @@ def public_product(product, with_description=False):
 
 
 def company_categories(db, user_id, company_id, limit=30):
-    """Categorías con stock de la compañía: le permiten al asistente sugerir qué vende la tienda."""
-    rows = db.execute(text("""
+    rows = db.execute(text(f"""
         SELECT category FROM product_embeddings
-        WHERE user_id = :user_id AND company_id IN (:company_id, 'global')
-          AND category IS NOT NULL AND category <> '' AND stock > 0
-        GROUP BY category ORDER BY count(*) DESC LIMIT :limit
+        WHERE {_TENANT_CATALOG} AND category IS NOT NULL AND category <> '' AND stock > 0
+        GROUP BY category ORDER BY count(*) DESC, category LIMIT :limit
     """), {"user_id": user_id, "company_id": company_id, "limit": limit}).fetchall()
     return [row[0] for row in rows]
+
+
+def catalog_filters(db, user_id, company_id):
+    prices = db.execute(text(f"""
+        SELECT currency, min(price_included), max(price_included) FROM product_embeddings
+        WHERE {_TENANT_CATALOG} AND price_included > 0
+        GROUP BY currency ORDER BY count(*) DESC LIMIT 1
+    """), {"user_id": user_id, "company_id": company_id}).fetchone()
+    currency, min_price, max_price = prices or (None, None, None)
+    return {
+        "categories": company_categories(db, user_id, company_id),
+        "min_price": min_price,
+        "max_price": max_price,
+        "currency": currency,
+    }

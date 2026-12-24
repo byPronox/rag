@@ -26,10 +26,10 @@ def test_tokens_match_tolerates_one_letter_only():
 
 
 def test_tokens_match_fuzzy_by_length():
-    assert tokens_match("audifno", "audifono", fuzzy=True)      # 1 error en palabra de 7 letras
-    assert tokens_match("tecnolgia", "tecnologia", fuzzy=True)  # palabras largas toleran 2
+    assert tokens_match("audifno", "audifono", fuzzy=True)
+    assert tokens_match("tecnolgia", "tecnologia", fuzzy=True)
     assert tokens_match("cosina", "cocina", fuzzy=True)
-    assert not tokens_match("gato", "pato", fuzzy=True)         # palabras cortas: exacto
+    assert not tokens_match("gato", "pato", fuzzy=True)
     assert not tokens_match("lampara", "mascota", fuzzy=True)
 
 

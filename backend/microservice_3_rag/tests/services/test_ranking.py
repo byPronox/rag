@@ -18,20 +18,17 @@ def test_empty_candidates():
 
 
 def test_regression_no_relevant_product_returns_empty():
-    # Defecto: la búsqueda siempre devolvía 5 productos aunque ninguno fuera relevante ("bicicleta").
     candidates = [product(1, 0.28, "Hyundai Audifonos"), product(2, 0.25, "Cama para perros")]
     assert rank_products("bicicleta", candidates, PARAMS) == []
 
 
 def test_regression_relative_margin_drops_tail_noise():
-    # Defecto: después de los audífonos aparecían camas y areneros de relleno.
     candidates = [product(1, 0.50, "Hyundai Audifonos"), product(2, 0.46, "Redmi Buds"),
                   product(3, 0.36, "Cama ortopédica"), product(4, 0.36, "Arenero inteligente")]
     assert ids(rank_products("musica portatil", candidates, PARAMS)) == [1, 2]
 
 
 def test_regression_one_variant_per_template():
-    # Defecto: 4 variantes del mismo arnés ocupaban todo el top 5.
     candidates = [product(10 + i, 0.60, f"Arnés (talla {i})", template_id=99) for i in range(4)]
     candidates.append(product(20, 0.55, "Linterna dispensador"))
     assert ids(rank_products("pasear al perro de noche", candidates, PARAMS)) == [10, 20]
@@ -44,14 +41,12 @@ def test_dedupe_prefers_variant_with_stock():
 
 
 def test_category_query_accepts_products_below_semantic_floor():
-    # "tecnologia": los productos de esa categoría entran aunque su similitud sea baja.
     candidates = [product(1, 0.42, "Batería externa", "Tecnologia"), product(2, 0.36, "Escurridor", "Cocina"),
                   product(3, 0.30, "Trípode Selfie", "Tecnologia"), product(4, 0.20, "Labial", "Belleza")]
     assert ids(rank_products("tecnologia", candidates, PARAMS)) == [1, 3, 2]
 
 
 def test_regression_single_generic_word_does_not_force_match():
-    # Defecto: en "calming treats for anxious pets", la palabra "pets" subía "Pet Training Pads" al 1.er lugar.
     candidates = [product(1, 0.71, "ChillPaws Calm Bites", "Supplements"),
                   product(2, 0.62, "Pet Training Pads", "Pets"),
                   product(3, 0.20, "Pet Hydration Station", "Pets")]
@@ -90,14 +85,12 @@ def test_coverage():
 
 
 def test_regression_synonym_found_through_keywords():
-    # Defecto: "basurero" devolvía vacío porque el catálogo dice "Cubo de basura".
     candidates = [product(1, 0.21, "Cubo de basura con sensor", "Oficina", keywords=["basurero", "papelera"]),
                   product(2, 0.30, "Labial en polvo", "Belleza", keywords=["pintalabios"])]
     assert ids(rank_products("basurero", candidates, PARAMS)) == [1]
 
 
 def test_regression_spanish_query_on_english_catalog():
-    # Defecto: "arenero" en la tienda de EE. UU. (catálogo en inglés) devolvía vacío.
     candidates = [product(1, 0.20, "Smart Litter Box", "Litter Boxes", keywords=["arenero", "litter box"]),
                   product(2, 0.25, "Pet Hydration Station", "Automatic Watering", keywords=["fuente de agua"])]
     assert ids(rank_products("arenero", candidates, PARAMS)) == [1]
@@ -112,7 +105,6 @@ def test_regression_typo_tolerance():
 
 
 def test_exact_keyword_match_beats_semantic_noise():
-    # "sacacorchos": el destapador coincide por keyword y debe ganarle a un rascador parecido por ruido.
     candidates = [product(1, 0.45, "Rascador MichiNido", "Mascotas"),
                   product(2, 0.29, "Destapador de vinos electrico", "Cocina", keywords=["sacacorchos electrico"])]
     assert ids(rank_products("sacacorchos", candidates, PARAMS))[0] == 2

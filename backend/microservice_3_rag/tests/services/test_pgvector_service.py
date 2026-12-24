@@ -1,28 +1,15 @@
 from unittest.mock import MagicMock, patch
 
-import pytest
-
-import services.pgvector_service as pgs
 from services.pgvector_service import (
-    chat_params, company_categories, fetch_candidates, public_product, schema_features, search_params,
+    catalog_filters, chat_params, company_categories, fetch_candidates, public_product, search_params,
     search_products,
 )
 
 ROW = (1, 50, "SKU1", "Audífonos Pro", "desc", 15.5, "COP", 10, "Tecnologia", "https://p/1", "img.jpg", "7",
        ["auriculares"], "img128.jpg", 0.61)
-WITH_004 = {"keywords": True, "trigram": True}
-WITHOUT_004 = {"keywords": False, "trigram": False}
 
 
-@pytest.fixture(autouse=True)
-def reset_features():
-    pgs._schema_features = None
-    yield
-    pgs._schema_features = None
-
-
-def run_fetch(query="audifonos", filters=None, rows=(ROW,), features=WITH_004):
-    pgs._schema_features = features
+def run_fetch(query="audifonos", filters=None, rows=(ROW,)):
     db = MagicMock()
     db.execute.return_value.fetchall.return_value = list(rows)
     result = fetch_candidates(db, 3, "7", query, [0.1, 0.2], filters)
@@ -41,10 +28,9 @@ def test_fetch_maps_rows():
 
 
 def test_regression_filters_by_embedding_model_and_includes_global():
-    # Defecto: MS3 comparaba vectores de otro modelo y no veía los productos compartidos ('global').
     _, sql, params = run_fetch()
     assert "embedding_model = :embedding_model" in sql
-    assert "company_id IN (:company_id, 'global')" in sql
+    assert sql.count("user_id = :user_id AND company_id IN (:company_id, 'global')") == 2
     assert params["embedding_model"] == "paraphrase-multilingual-MiniLM-L12-v2"
 
 
@@ -57,14 +43,17 @@ def test_lexical_branch_uses_search_text_keywords_and_trigrams():
     assert params["fuzzy_threshold"] == 0.5
 
 
+def test_regression_lexical_branch_keeps_the_best_matches():
+    _, sql, params = run_fetch("audifonos bluetooth")
+    lexical = sql.split("UNION")[1]
+    assert "search_text LIKE w.pattern" in lexical
+    assert "DESC, embedding <=> CAST(:vector AS vector) LIMIT :lexical_candidates" in lexical
+    assert params["lexical_candidates"] > params["candidates"]
+
+
 def test_short_tokens_skip_trigram_condition():
     _, sql, _ = run_fetch("gps")
     assert "LIKE ANY" in sql and "word_similarity" not in sql
-
-
-def test_works_before_migration_004():
-    _, sql, _ = run_fetch("audifonos", features=WITHOUT_004)
-    assert "CAST(NULL AS text[])" in sql and "search_text" not in sql and "translate(lower" in sql
 
 
 def test_no_lexical_branch_without_tokens():
@@ -79,16 +68,6 @@ def test_filters_are_bound_parameters():
     assert "price_included >= :min_price" in sql and "price_included <= :max_price" in sql
     assert "stock > 0" in sql
     assert params["category"] == "Tecnologia" and params["min_price"] == 10 and params["max_price"] == 99
-
-
-@pytest.mark.parametrize("counts, expected", [
-    ((2, 1), WITH_004), ((2, 0), {"keywords": True, "trigram": False}), ((0, 1), WITHOUT_004)])
-def test_schema_features_detection_is_cached(counts, expected):
-    db = MagicMock()
-    db.execute.return_value.fetchone.return_value = counts
-    assert schema_features(db) == expected
-    assert schema_features(db) == expected
-    db.execute.assert_called_once()
 
 
 @patch("services.pgvector_service.fetch_candidates")
@@ -114,7 +93,7 @@ def test_public_product_hides_internal_fields():
                            "image_url": "big.jpg"})
     assert "description" not in data and "keywords" not in data
     assert data["in_stock"] is False and data["price"] == 0.0
-    assert data["name"] == "A" and data["image_128_url"] == "big.jpg"   # sin miniatura usa la grande
+    assert data["name"] == "A" and data["image_128_url"] == "big.jpg"
 
 
 def test_public_product_with_detail_description():
@@ -129,3 +108,18 @@ def test_company_categories():
     db = MagicMock()
     db.execute.return_value.fetchall.return_value = [("Tecnologia",), ("Cocina",)]
     assert company_categories(db, 3, "7") == ["Tecnologia", "Cocina"]
+
+
+def test_catalog_filters_returns_categories_and_main_currency_range():
+    db = MagicMock()
+    db.execute.return_value.fetchone.return_value = ("COP", 10, 90)
+    db.execute.return_value.fetchall.return_value = [("Cocina",)]
+    assert catalog_filters(db, 3, "7") == {"categories": ["Cocina"], "min_price": 10, "max_price": 90,
+                                           "currency": "COP"}
+
+
+def test_catalog_filters_of_an_empty_catalog():
+    db = MagicMock()
+    db.execute.return_value.fetchone.return_value = None
+    db.execute.return_value.fetchall.return_value = []
+    assert catalog_filters(db, 3, "7") == {"categories": [], "min_price": None, "max_price": None, "currency": None}

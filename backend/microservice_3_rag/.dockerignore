@@ -1,0 +1,14 @@
+tests/
+requirements-dev.txt
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+.coverage
+coverage.xml
+*-report.txt
+.env
+.env.*
+venv/
+.venv/
+Dockerfile
+.dockerignore

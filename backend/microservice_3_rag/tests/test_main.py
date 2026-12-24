@@ -31,8 +31,6 @@ def _default(path, pattern):
 
 
 def test_regression_embedding_model_defaults_match_everywhere():
-    # Defecto: los Dockerfiles traían all-MiniLM-L6-v2 por defecto; MS3 sin la variable en Railway
-    # vectorizaba las consultas con otro modelo que MS1 y la búsqueda devolvía productos al azar.
     defaults = {
         _default("microservice_1_sync/Dockerfile", r"ARG EMBEDDING_MODEL=(\S+)"),
         _default("microservice_3_rag/Dockerfile", r"ARG EMBEDDING_MODEL=(\S+)"),
@@ -40,3 +38,25 @@ def test_regression_embedding_model_defaults_match_everywhere():
         _default("microservice_3_rag/config/settings.py", r'"EMBEDDING_MODEL",\s*"([^"]+)"'),
     }
     assert defaults == {"paraphrase-multilingual-MiniLM-L12-v2"}
+
+
+def test_regression_every_endpoint_is_documented():
+    schema = app.openapi()
+    for path, operations in schema["paths"].items():
+        for operation in operations.values():
+            assert re.search("[a-z]", operation["summary"])
+            if path.startswith("/api/"):
+                assert "$ref" in operation["responses"]["200"]["content"]["application/json"]["schema"]
+                assert {"401", "404", "503"} <= set(operation["responses"])
+                assert operation["security"] == [{"APIKeyHeader": []}]
+
+
+def test_regression_missing_api_key_is_unauthorized():
+    assert client.get("/api/v1/chat/config?company_id=1").status_code == 401
+
+
+def test_regression_image_excludes_tests_and_their_tools():
+    service = BACKEND / "microservice_3_rag"
+    requirements = (service / "requirements.txt").read_text(encoding="utf-8")
+    assert "pytest" not in requirements and "pylint" not in requirements
+    assert "tests/" in (service / ".dockerignore").read_text(encoding="utf-8").splitlines()

@@ -44,7 +44,8 @@ def test_maintenance_mode_returns_503():
 
 
 def test_get_active_company():
-    company = get_active_company(db_with(("prompt", "openai/gpt-oss-20b", "Hola", "#fff", "Bot")), 99, "7")
+    company = get_active_company(db_with(("Gudyz", "prompt", "openai/gpt-oss-20b", "Hola", "#fff", "Bot")), 99, "7")
+    assert company["company_name"] == "Gudyz"
     assert company["system_prompt"] == "prompt" and company["llm_model"] == "openai/gpt-oss-20b"
 
 

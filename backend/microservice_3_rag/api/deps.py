@@ -1,50 +1,55 @@
-from fastapi import Header, HTTPException, Depends
-from sqlalchemy.orm import Session
+from typing import Annotated, Optional
+
+from fastapi import Depends, HTTPException, Security, status
+from fastapi.security import APIKeyHeader
 from sqlalchemy import text
+from sqlalchemy.orm import Session
+
 from database.connection import get_db
 
+DbSession = Annotated[Session, Depends(get_db)]
 
-def validate_tenant_api_key(x_api_key: str = Header(...), db: Session = Depends(get_db)):
+api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False, description="API Key del tenant")
+
+
+def validate_tenant_api_key(x_api_key: Annotated[Optional[str], Security(api_key_header)], db: DbSession) -> dict:
     if not x_api_key:
-        raise HTTPException(status_code=401, detail="API Key missing")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="API Key missing")
 
-    # La key debe estar activa y el usuario dueño también (un tenant desactivado no puede usar la API).
-    sql_tenant = text("""
+    tenant = db.execute(text("""
         SELECT uc.user_id FROM user_configs uc
         JOIN users u ON u.id = uc.user_id
         WHERE uc.system_api_key = :api_key AND uc.is_active = true AND u.is_active = true
-    """)
-    tenant_record = db.execute(sql_tenant, {"api_key": x_api_key}).fetchone()
+    """), {"api_key": x_api_key}).fetchone()
+    if not tenant:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or inactive API Key")
 
-    if not tenant_record:
-        raise HTTPException(status_code=401, detail="Invalid or inactive API Key")
+    global_settings = db.execute(text("""
+        SELECT groq_api_key, maintenance_mode, supreme_system_prompt FROM global_settings WHERE id = 1
+    """)).fetchone()
+    groq_api_key, maintenance_mode, supreme_prompt = global_settings or (None, False, None)
+    if maintenance_mode:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Service under maintenance")
 
-    sql_global = text("SELECT groq_api_key, maintenance_mode, supreme_system_prompt FROM global_settings WHERE id = 1")
-    global_record = db.execute(sql_global).fetchone()
-
-    if global_record and global_record[1]:
-        raise HTTPException(status_code=503, detail="Service under maintenance")
-
-    return {
-        "user_id": tenant_record[0],
-        "groq_api_key": global_record[0] if global_record else None,
-        "supreme_prompt": global_record[2] if global_record else None,
-    }
+    return {"user_id": tenant[0], "groq_api_key": groq_api_key, "supreme_prompt": supreme_prompt}
 
 
-def get_active_company(db, user_id, company_id):
-    """Configuración de una compañía activa del tenant; 404 si no existe o está desactivada."""
+CurrentTenant = Annotated[dict, Depends(validate_tenant_api_key)]
+
+
+def get_active_company(db: Session, user_id: int, company_id: str) -> dict:
     company = db.execute(text("""
-        SELECT system_prompt, selected_llm_model, welcome_message, theme_color, chat_icon
+        SELECT company_name, system_prompt, selected_llm_model, welcome_message, theme_color, chat_icon
         FROM user_companies
         WHERE user_id = :uid AND platform_company_id = :cid AND is_active = true
     """), {"uid": user_id, "cid": company_id}).fetchone()
     if not company:
-        raise HTTPException(status_code=404, detail="Company configuration not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company configuration not found")
     return {
-        "system_prompt": company[0],
-        "llm_model": company[1],
-        "welcome_message": company[2],
-        "theme_color": company[3],
-        "chat_icon": company[4],
+        "company_name": company[0],
+        "system_prompt": company[1],
+        "llm_model": company[2],
+        "welcome_message": company[3],
+        "theme_color": company[4],
+        "chat_icon": company[5],
     }
