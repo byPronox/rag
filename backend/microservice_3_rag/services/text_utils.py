@@ -1,5 +1,6 @@
 import re
 import unicodedata
+from functools import lru_cache
 
 STOPWORDS = {
     "a", "al", "algo", "algun", "alguna", "alguno", "ante", "busco", "buscando", "como", "con", "cual",
@@ -10,6 +11,8 @@ STOPWORDS = {
     "an", "and", "any", "are", "for", "from", "have", "i", "in", "is", "it", "looking", "my", "need",
     "of", "on", "or", "some", "something", "the", "to", "want", "with", "you", "your", "do", "does",
 }
+
+TOKEN_MATCH_CACHE = 100_000
 
 _MARKDOWN_NOISE = re.compile(r"[*•●▪◦_#`]+")
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")
@@ -55,6 +58,7 @@ def typo_tolerance(token):
     return 1 if len(token) >= 5 else 0
 
 
+@lru_cache(maxsize=TOKEN_MATCH_CACHE)
 def tokens_match(query_token, product_token, fuzzy=False):
     if query_token == product_token:
         return True

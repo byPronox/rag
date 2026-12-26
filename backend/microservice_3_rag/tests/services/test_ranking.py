@@ -1,3 +1,4 @@
+from services import text_utils
 from services.ranking import RankingParams, coverage, rank_products
 from services.text_utils import content_tokens
 
@@ -120,3 +121,24 @@ def test_exact_keyword_match_beats_semantic_noise():
     candidates = [product(1, 0.45, "Rascador MichiNido", "Mascotas"),
                   product(2, 0.29, "Destapador de vinos electrico", "Cocina", keywords=["sacacorchos electrico"])]
     assert ids(rank_products("sacacorchos", candidates, PARAMS))[0] == 2
+
+
+def test_regression_ranking_compares_each_pair_of_words_only_once(monkeypatch):
+    comparisons = []
+    levenshtein = text_utils.levenshtein
+
+    def counted(query_token, product_token, limit):
+        comparisons.append((query_token, product_token))
+        return levenshtein(query_token, product_token, limit)
+
+    monkeypatch.setattr(text_utils, "levenshtein", counted)
+    text_utils.tokens_match.cache_clear()
+    candidates = [product(i, 0.50, "Lámpara portátil recargable", "Iluminación") for i in range(1, 51)]
+
+    first = rank_products("cargador inalambrico", candidates, PARAMS)
+    assert comparisons
+    assert len(comparisons) == len(set(comparisons))
+
+    done = len(comparisons)
+    assert rank_products("cargador inalambrico", candidates, PARAMS) == first
+    assert len(comparisons) == done
